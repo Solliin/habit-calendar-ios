@@ -50,6 +50,8 @@ struct MainTabView: View {
     @State private var selectedTab: AppTab = .habits
     @State private var router = AppRouter()
     @State private var pendingJoinCode: String?
+    @State private var dragX: CGFloat?
+    @State private var isScrubbingTabs = false
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -124,13 +126,87 @@ struct MainTabView: View {
     // MARK: - Floating Liquid Glass Navigation
 
     private func floatingTabOverlay(surface: AppSurfacePalette) -> some View {
-        HStack(spacing: 10) {
-            HStack(spacing: 4) {
-                ForEach(AppTab.allCases) { tab in
-                    tabButton(for: tab, surface: surface)
+        let tabs = AppTab.allCases
+
+        return HStack(spacing: 10) {
+            GeometryReader { proxy in
+                let tabCount = max(1, tabs.count)
+                let slotWidth = max(1, proxy.size.width / CGFloat(tabCount))
+                let selectedIndex = tabs.firstIndex(of: selectedTab) ?? 0
+                let restingCenterX = (CGFloat(selectedIndex) + 0.5) * slotWidth
+                let rawCenterX = dragX ?? restingCenterX
+                let clampedCenterX = min(
+                    max(rawCenterX, slotWidth * 0.5),
+                    max(slotWidth * 0.5, proxy.size.width - slotWidth * 0.5)
+                )
+
+                ZStack(alignment: .leading) {
+                    LiquidGlassSelectionLens(
+                        colorScheme: colorScheme,
+                        tint: surface.warmAccent,
+                        isLifted: isScrubbingTabs
+                    )
+                    .frame(width: slotWidth, height: proxy.size.height)
+                    .scaleEffect(x: isScrubbingTabs ? 1.05 : 1.0, y: isScrubbingTabs ? 1.07 : 1.0)
+                    .position(x: clampedCenterX, y: proxy.size.height * 0.5)
+                    .animation(
+                        AppMotion.snappy(reduceMotion: reduceMotion, duration: 0.16),
+                        value: isScrubbingTabs
+                    )
+
+                    HStack(spacing: 0) {
+                        ForEach(tabs) { tab in
+                            tabSlotLabel(for: tab, surface: surface)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
+                .contentShape(Capsule())
+                .gesture(
+                    DragGesture(minimumDistance: 0, coordinateSpace: .local)
+                        .onChanged { value in
+                            let hoveredIndex = min(
+                                tabCount - 1,
+                                max(0, Int(value.location.x / slotWidth))
+                            )
+                            let hoveredTab = tabs[hoveredIndex]
+
+                            if abs(value.translation.width) > 6 {
+                                if !isScrubbingTabs {
+                                    isScrubbingTabs = true
+                                }
+                                dragX = value.location.x
+                                if hoveredTab != selectedTab {
+                                    container.haptics.selectionChanged()
+                                    selectedTab = hoveredTab
+                                }
+                            }
+                        }
+                        .onEnded { value in
+                            let targetIndex = min(
+                                tabCount - 1,
+                                max(0, Int(value.location.x / slotWidth))
+                            )
+                            let targetTab = tabs[targetIndex]
+                            if targetTab != selectedTab {
+                                container.haptics.selectionChanged()
+                            }
+                            withAnimation(
+                                AppMotion.spring(
+                                    reduceMotion: reduceMotion,
+                                    response: 0.34,
+                                    dampingFraction: 0.78
+                                )
+                            ) {
+                                selectedTab = targetTab
+                                dragX = nil
+                                isScrubbingTabs = false
+                            }
+                        }
+                )
             }
-            .padding(5)
+            .frame(height: 48)
+            .padding(4)
             .liquidGlassCapsule(colorScheme: colorScheme)
 
             if selectedTab == .habits {
@@ -145,37 +221,46 @@ struct MainTabView: View {
         .animation(AppMotion.snappy(reduceMotion: reduceMotion, duration: 0.22), value: selectedTab)
     }
 
-    private func tabButton(for tab: AppTab, surface: AppSurfacePalette) -> some View {
+    private func tabSlotLabel(for tab: AppTab, surface: AppSurfacePalette) -> some View {
         let isSelected = selectedTab == tab
 
-        return Button {
-            if selectedTab != tab {
-                container.haptics.selectionChanged()
-                selectedTab = tab
-            }
-        } label: {
-            VStack(spacing: 3) {
-                Image(systemName: isSelected ? tab.selectedSystemImage : tab.systemImage)
-                    .font(.system(size: 16, weight: .semibold))
+        return VStack(spacing: 3) {
+            Image(systemName: isSelected ? tab.selectedSystemImage : tab.systemImage)
+                .font(.system(size: 16, weight: .semibold))
+                .scaleEffect(isSelected ? 1.06 : 1.0)
 
-                Text(tab.title)
-                    .font(.system(size: 10, weight: .semibold, design: .rounded))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.78)
-            }
-            .foregroundStyle(isSelected ? surface.warmAccent : surface.secondaryText)
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 8)
-            .padding(.horizontal, 4)
-            .background {
-                if isSelected {
-                    Capsule()
-                        .fill(surface.warmAccent.opacity(colorScheme == .dark ? 0.22 : 0.14))
-                }
-            }
-            .contentShape(Capsule())
+            Text(tab.title)
+                .font(.system(size: 10, weight: isSelected ? .bold : .semibold, design: .rounded))
+                .lineLimit(1)
+                .minimumScaleFactor(0.78)
         }
-        .buttonStyle(.plain)
+        .foregroundStyle(isSelected ? surface.warmAccent : surface.secondaryText)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(.horizontal, 4)
+        .contentShape(Rectangle())
+        .animation(AppMotion.fastFade(reduceMotion: reduceMotion), value: isSelected)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(tab.title)
+        .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
+        .accessibilityAction {
+            selectTab(tab)
+        }
+    }
+
+    private func selectTab(_ tab: AppTab) {
+        guard selectedTab != tab else { return }
+        container.haptics.selectionChanged()
+        withAnimation(
+            AppMotion.spring(
+                reduceMotion: reduceMotion,
+                response: 0.34,
+                dampingFraction: 0.78
+            )
+        ) {
+            selectedTab = tab
+            dragX = nil
+            isScrubbingTabs = false
+        }
     }
 
     private func addHabitOrbButton(surface: AppSurfacePalette) -> some View {
@@ -185,11 +270,11 @@ struct MainTabView: View {
             Image(systemName: "plus")
                 .font(.system(size: 20, weight: .bold))
                 .foregroundStyle(surface.warmAccent)
-                .frame(width: 52, height: 52)
+                .frame(width: 54, height: 54)
                 .liquidGlassCircle(colorScheme: colorScheme)
                 .contentShape(Circle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(LiquidGlassPressButtonStyle())
         .accessibilityLabel("Добавить привычку")
     }
 

@@ -14,6 +14,7 @@ struct JoinCircleSheetView: View {
     @State private var errorMessage: String?
     @State private var isShowingPaywall = false
     @State private var didCopyCode = false
+    private let personalCode: String
 
     init(
         container: AppContainer,
@@ -22,8 +23,8 @@ struct JoinCircleSheetView: View {
     ) {
         self.container = container
         self.onJoined = onJoined
-        let resolvedCode = initialCode ?? container.consumePendingInviteCode()
-        self._codeText = State(initialValue: resolvedCode?.uppercased() ?? "")
+        self.personalCode = container.socialRepository.personalInviteCode()
+        self._codeText = State(initialValue: initialCode?.uppercased() ?? "")
     }
 
     private var surface: AppSurfacePalette {
@@ -32,10 +33,6 @@ struct JoinCircleSheetView: View {
 
     private var trimmedCode: String {
         codeText.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    private var personalCode: String {
-        container.socialRepository.personalInviteCode()
     }
 
     var body: some View {
@@ -54,6 +51,11 @@ struct JoinCircleSheetView: View {
         }
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
+        .onAppear {
+            if codeText.isEmpty, let pending = container.consumePendingInviteCode() {
+                codeText = pending.uppercased()
+            }
+        }
         .sheet(isPresented: $isShowingPaywall) {
             PaywallView(trigger: .sharedCircles, container: container)
         }
@@ -87,7 +89,7 @@ struct JoinCircleSheetView: View {
                     .frame(width: 34, height: 34)
                     .liquidGlassCircle(colorScheme: colorScheme)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(LiquidGlassPressButtonStyle())
             .accessibilityLabel("Закрыть")
         }
     }
@@ -148,7 +150,8 @@ struct JoinCircleSheetView: View {
     }
 
     private var personalInviteCard: some View {
-        let inviteURL = URL(string: HabitCircleInviteParser.makeInviteURL(code: personalCode))
+        let inviteURL = HabitCircleInviteParser.makeInviteURL(code: personalCode)
+        let sharePayload = "Присоединяйся к кругу привычки в HabitCalendar! Код: \(personalCode) — \(inviteURL)"
 
         return VStack(alignment: .leading, spacing: 12) {
             Text("Ваш личный код приглашения")
@@ -192,20 +195,10 @@ struct JoinCircleSheetView: View {
                 }
                 .buttonStyle(.plain)
 
-                if let inviteURL {
-                    ShareLink(
-                        item: inviteURL,
-                        message: Text("Присоединяйся к кругу привычки в HabitCalendar: \(personalCode)")
-                    ) {
-                        shareButtonLabel
-                    }
-                    .buttonStyle(.plain)
-                } else {
-                    ShareLink(item: personalCode) {
-                        shareButtonLabel
-                    }
-                    .buttonStyle(.plain)
+                ShareLink(item: sharePayload) {
+                    shareButtonLabel
                 }
+                .buttonStyle(.plain)
             }
         }
         .padding(16)

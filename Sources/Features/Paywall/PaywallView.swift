@@ -73,7 +73,7 @@ struct PaywallView: View {
                     .frame(width: 36, height: 36)
                     .liquidGlassCircle(colorScheme: colorScheme)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(LiquidGlassPressButtonStyle())
             .accessibilityLabel("Закрыть")
         }
     }

@@ -128,13 +128,15 @@ final class AppContainer {
     }
 
     func consumePendingDeepLinkHabitID() -> UUID? {
-        defer { pendingDeepLinkHabitID = nil }
-        return pendingDeepLinkHabitID
+        guard let habitID = pendingDeepLinkHabitID else { return nil }
+        pendingDeepLinkHabitID = nil
+        return habitID
     }
 
     func consumePendingInviteCode() -> String? {
-        defer { pendingInviteCode = nil }
-        return pendingInviteCode
+        guard let code = pendingInviteCode else { return nil }
+        pendingInviteCode = nil
+        return code
     }
 
     func configureNotificationDelegate() {

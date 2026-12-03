@@ -119,41 +119,17 @@ struct StatsView: View {
     }
 
     private func periodPicker(surface: AppSurfacePalette) -> some View {
-        HStack(spacing: 4) {
-            ForEach(StatsPeriod.allCases) { period in
-                let isSelected = viewModel.selectedPeriod == period
-
-                Button {
-                    withAnimation(AppMotion.snappy(reduceMotion: reduceMotion, duration: 0.22)) {
-                        viewModel.selectPeriod(period)
-                    }
-                } label: {
-                    Text(period.title)
-                        .font(.system(.subheadline, design: .rounded, weight: isSelected ? .semibold : .medium))
-                        .foregroundStyle(isSelected ? Color.white : surface.secondaryText)
-                        .frame(maxWidth: .infinity, minHeight: 36)
-                        .background(
-                            Capsule()
-                                .fill(isSelected ? surface.warmAccent : Color.clear)
-                                .shadow(
-                                    color: isSelected
-                                        ? surface.warmAccent.opacity(colorScheme == .dark ? 0.25 : 0.24)
-                                        : .clear,
-                                    radius: 6,
-                                    x: 0,
-                                    y: 2
-                                )
-                        )
-                        .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(isSelected ? .isSelected : [])
+        LiquidGlassSegmentedControl(
+            options: StatsPeriod.allCases,
+            selected: viewModel.selectedPeriod,
+            titleForOption: \.title,
+            colorScheme: colorScheme,
+            accessibilityLabelText: "Период статистики",
+            onSelect: { period in
+                container.haptics.selectionChanged()
+                viewModel.selectPeriod(period)
             }
-        }
-        .padding(4)
-        .liquidGlassCapsule(colorScheme: colorScheme)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Период статистики")
+        )
     }
 
     // MARK: - Summary Metrics

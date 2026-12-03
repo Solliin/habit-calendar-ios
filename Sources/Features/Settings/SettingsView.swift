@@ -321,14 +321,14 @@ struct SettingsView: View {
                     .font(.system(.subheadline, design: .rounded, weight: .medium))
                     .foregroundStyle(surface.secondaryText)
 
-                glassSegmentedControl(
+                LiquidGlassSegmentedControl(
                     options: AppAppearanceMode.allCases,
                     selected: viewModel.appearanceMode,
                     titleForOption: \.title,
+                    colorScheme: colorScheme,
+                    accessibilityLabelText: "Тема",
                     onSelect: { mode in
-                        withAnimation(.snappy(duration: 0.22)) {
-                            viewModel.appearanceMode = mode
-                        }
+                        viewModel.appearanceMode = mode
                     }
                 )
             }
@@ -338,14 +338,14 @@ struct SettingsView: View {
                     .font(.system(.subheadline, design: .rounded, weight: .medium))
                     .foregroundStyle(surface.secondaryText)
 
-                glassSegmentedControl(
+                LiquidGlassSegmentedControl(
                     options: HabitListDensity.allCases,
                     selected: viewModel.listDensity,
                     titleForOption: \.title,
+                    colorScheme: colorScheme,
+                    accessibilityLabelText: "Вид списка",
                     onSelect: { density in
-                        withAnimation(.snappy(duration: 0.22)) {
-                            viewModel.listDensity = density
-                        }
+                        viewModel.listDensity = density
                     }
                 )
             }
@@ -526,47 +526,6 @@ struct SettingsView: View {
         Text(title)
             .font(.system(.headline, design: .rounded, weight: .semibold))
             .foregroundStyle(surface.primaryText)
-    }
-
-    private func glassSegmentedControl<Option: Identifiable & Equatable>(
-        options: [Option],
-        selected: Option,
-        titleForOption: KeyPath<Option, String>,
-        onSelect: @escaping (Option) -> Void
-    ) -> some View {
-        HStack(spacing: 4) {
-            ForEach(options) { option in
-                let isSelected = option == selected
-
-                Button {
-                    onSelect(option)
-                } label: {
-                    Text(option[keyPath: titleForOption])
-                        .font(.system(.caption, design: .rounded, weight: isSelected ? .bold : .medium))
-                        .foregroundStyle(isSelected ? Color.white : surface.secondaryText)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                        .frame(maxWidth: .infinity, minHeight: 34)
-                        .background(
-                            Capsule()
-                                .fill(isSelected ? surface.warmAccent : Color.clear)
-                                .shadow(
-                                    color: isSelected
-                                        ? surface.warmAccent.opacity(colorScheme == .dark ? 0.25 : 0.22)
-                                        : .clear,
-                                    radius: 5,
-                                    x: 0,
-                                    y: 2
-                                )
-                        )
-                        .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(isSelected ? .isSelected : [])
-            }
-        }
-        .padding(4)
-        .liquidGlassCapsule(colorScheme: colorScheme)
     }
 
     private func rowIcon(_ systemImage: String, color: Color) -> some View {

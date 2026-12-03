@@ -79,9 +79,9 @@ struct AppSurfacePalette: Equatable, Sendable {
                 divider: warmHexColor(0xF5F2EC, opacity: 0.08),
                 warmAccent: warmHexColor(0xE8A849),
                 ambientGlow: warmHexColor(0x2B2115),
-                glassFill: Color(red: 0.13, green: 0.12, blue: 0.10).opacity(0.66),
-                glassTopSpecular: Color(red: 1.0, green: 0.97, blue: 0.93).opacity(0.22),
-                glassBorder: Color(red: 1.0, green: 0.97, blue: 0.93).opacity(0.13)
+                glassFill: Color(red: 0.16, green: 0.15, blue: 0.13).opacity(0.22),
+                glassTopSpecular: Color(red: 1.0, green: 0.98, blue: 0.95).opacity(0.36),
+                glassBorder: Color(red: 1.0, green: 0.98, blue: 0.95).opacity(0.16)
             )
         default:
             return AppSurfacePalette(
@@ -93,9 +93,9 @@ struct AppSurfacePalette: Equatable, Sendable {
                 divider: warmHexColor(0x1C1917, opacity: 0.06),
                 warmAccent: warmHexColor(0xDF9424),
                 ambientGlow: warmHexColor(0xFFF2D6),
-                glassFill: Color.white.opacity(0.66),
-                glassTopSpecular: Color.white.opacity(0.90),
-                glassBorder: Color.white.opacity(0.78)
+                glassFill: Color.white.opacity(0.18),
+                glassTopSpecular: Color.white.opacity(0.95),
+                glassBorder: Color.white.opacity(0.62)
             )
         }
     }

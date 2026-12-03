@@ -646,6 +646,115 @@ final class HabitsListViewModelTests: XCTestCase {
         XCTAssertEqual(reloadedViewModel.cards.map(\.habit.sortOrder), [0, 1, 2])
     }
 
+    func testReorderInMemoryAndPersistManualOrder() throws {
+        let (container, viewModel, _, _, today) = try makeSUT()
+        let habitA = Habit(title: "Первая", emoji: "1️⃣", theme: .amber, createdAt: today, sortOrder: 0)
+        let habitB = Habit(title: "Вторая", emoji: "2️⃣", theme: .blue, createdAt: today, sortOrder: 1)
+        let habitC = Habit(title: "Третья", emoji: "3️⃣", theme: .mint, createdAt: today, sortOrder: 2)
+        try container.repository.saveHabits([habitA, habitB, habitC])
+        viewModel.load()
+
+        let originalIDs = [habitA.id, habitB.id, habitC.id]
+        let initialRevision = container.dataRevision
+        XCTAssertEqual(viewModel.cards.map(\.id), originalIDs)
+
+        // При автоматической сортировке перестановка запрещена.
+        viewModel.sortOrder = .streakDescending
+        XCTAssertFalse(viewModel.canReorderManually)
+        XCTAssertFalse(viewModel.reorderInMemory(sourceID: habitC.id, destinationID: habitA.id))
+        XCTAssertEqual(viewModel.cards.map(\.id), originalIDs)
+        XCTAssertEqual(container.dataRevision, initialRevision)
+
+        viewModel.sortOrder = .manual
+        XCTAssertTrue(viewModel.canReorderManually)
+        XCTAssertFalse(viewModel.reorderInMemory(sourceID: habitA.id, destinationID: habitA.id))
+        XCTAssertEqual(viewModel.cards.map(\.id), originalIDs)
+        XCTAssertEqual(viewModel.cards.map(\.habit.sortOrder), [0, 1, 2])
+        XCTAssertEqual(container.dataRevision, initialRevision)
+        XCTAssertEqual(try container.repository.fetchHabits(includeArchived: false).map(\.id), originalIDs)
+        viewModel.persistManualOrder()
+        XCTAssertEqual(container.dataRevision, initialRevision)
+
+        // Перетаскивание меняет только карточки до явного сохранения.
+        XCTAssertTrue(viewModel.reorderInMemory(sourceID: habitC.id, destinationID: habitA.id))
+        let reorderedIDs = [habitC.id, habitA.id, habitB.id]
+        XCTAssertEqual(viewModel.cards.map(\.id), reorderedIDs)
+        XCTAssertEqual(viewModel.cards.map(\.habit.sortOrder), [0, 1, 2])
+        XCTAssertEqual(container.dataRevision, initialRevision)
+        let beforeSave = try container.repository.fetchHabits(includeArchived: false)
+        XCTAssertEqual(beforeSave.map(\.id), originalIDs)
+        XCTAssertEqual(beforeSave.map(\.sortOrder), [0, 1, 2])
+
+        viewModel.persistManualOrder()
+
+        XCTAssertEqual(container.dataRevision, initialRevision + 1)
+        XCTAssertEqual(viewModel.cards.map(\.id), reorderedIDs)
+        let persisted = try container.repository.fetchHabits(includeArchived: false)
+        XCTAssertEqual(persisted.map(\.id), reorderedIDs)
+        XCTAssertEqual(persisted.map(\.sortOrder), [0, 1, 2])
+        XCTAssertNil(viewModel.errorMessage)
+
+        // Повторное сохранение без новой перестановки ничего не меняет.
+        viewModel.persistManualOrder()
+        XCTAssertEqual(container.dataRevision, initialRevision + 1)
+        XCTAssertEqual(viewModel.cards.map(\.id), reorderedIDs)
+        XCTAssertEqual(try container.repository.fetchHabits(includeArchived: false).map(\.id), reorderedIDs)
+        XCTAssertNil(viewModel.errorMessage)
+    }
+
+    func testMoveHabitByOffset() throws {
+        let (container, viewModel, _, _, today) = try makeSUT()
+        let habitA = Habit(title: "Первая", emoji: "1️⃣", theme: .amber, createdAt: today, sortOrder: 0)
+        let habitB = Habit(title: "Вторая", emoji: "2️⃣", theme: .blue, createdAt: today, sortOrder: 1)
+        let habitC = Habit(title: "Третья", emoji: "3️⃣", theme: .mint, createdAt: today, sortOrder: 2)
+        try container.repository.saveHabits([habitA, habitB, habitC])
+        viewModel.load()
+
+        XCTAssertTrue(viewModel.canReorderManually)
+        XCTAssertEqual(viewModel.cards.map(\.id), [habitA.id, habitB.id, habitC.id])
+        let initialRevision = container.dataRevision
+
+        // Кнопка перемещения сразу сохраняет новый порядок.
+        viewModel.moveHabit(id: habitA.id, offset: 1)
+        XCTAssertEqual(viewModel.cards.map(\.id), [habitB.id, habitA.id, habitC.id])
+        XCTAssertEqual(viewModel.cards.map(\.habit.sortOrder), [0, 1, 2])
+        XCTAssertEqual(container.dataRevision, initialRevision + 1)
+        XCTAssertEqual(
+            try container.repository.fetchHabits(includeArchived: false).map(\.id),
+            [habitB.id, habitA.id, habitC.id]
+        )
+        XCTAssertNil(viewModel.errorMessage)
+
+        viewModel.moveHabit(id: habitA.id, offset: 1)
+        XCTAssertEqual(viewModel.cards.map(\.id), [habitB.id, habitC.id, habitA.id])
+        XCTAssertEqual(viewModel.cards.map(\.habit.sortOrder), [0, 1, 2])
+        XCTAssertEqual(container.dataRevision, initialRevision + 2)
+        XCTAssertEqual(
+            try container.repository.fetchHabits(includeArchived: false).map(\.id),
+            [habitB.id, habitC.id, habitA.id]
+        )
+        XCTAssertNil(viewModel.errorMessage)
+
+        // Выход за верхнюю границу не меняет карточки, репозиторий и ревизию.
+        viewModel.moveHabit(id: habitB.id, offset: -1)
+        XCTAssertEqual(viewModel.cards.map(\.id), [habitB.id, habitC.id, habitA.id])
+        XCTAssertEqual(viewModel.cards.map(\.habit.sortOrder), [0, 1, 2])
+        XCTAssertEqual(container.dataRevision, initialRevision + 2)
+        XCTAssertEqual(
+            try container.repository.fetchHabits(includeArchived: false).map(\.id),
+            [habitB.id, habitC.id, habitA.id]
+        )
+
+        viewModel.moveHabit(id: habitC.id, offset: -1)
+        XCTAssertEqual(viewModel.cards.map(\.id), [habitC.id, habitB.id, habitA.id])
+        XCTAssertEqual(viewModel.cards.map(\.habit.sortOrder), [0, 1, 2])
+        XCTAssertEqual(container.dataRevision, initialRevision + 3)
+        let persisted = try container.repository.fetchHabits(includeArchived: false)
+        XCTAssertEqual(persisted.map(\.id), [habitC.id, habitB.id, habitA.id])
+        XCTAssertEqual(persisted.map(\.sortOrder), [0, 1, 2])
+        XCTAssertNil(viewModel.errorMessage)
+    }
+
     func testCompleteTodayResetTodayAndPerformUndo() throws {
         let (container, viewModel, _, _, today) = try makeSUT()
 

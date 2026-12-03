@@ -112,7 +112,7 @@ struct FriendsStoriesStripView: View {
                     .font(.system(size: 18, weight: .semibold))
                     .foregroundStyle(surface.warmAccent)
                     .frame(width: 52, height: 52)
-                    .liquidGlassCircle(colorScheme: colorScheme, useMaterial: false)
+                    .liquidGlassCircle(colorScheme: colorScheme, useMaterial: true)
 
                 Text("+ Друг")
                     .font(.system(.caption2, design: .rounded, weight: .semibold))
@@ -121,7 +121,7 @@ struct FriendsStoriesStripView: View {
                     .frame(maxWidth: 58)
             }
         }
-        .buttonStyle(.borderless)
+        .buttonStyle(LiquidGlassPressButtonStyle())
         .accessibilityLabel("Пригласить друга")
     }
 }

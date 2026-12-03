@@ -89,7 +89,7 @@ struct AIInsightsSheetView: View {
                 .liquidGlassCircle(colorScheme: colorScheme)
                 .contentShape(Circle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(LiquidGlassPressButtonStyle())
             .disabled(isRefreshing)
             .accessibilityLabel("Обновить разбор")
 
@@ -103,7 +103,7 @@ struct AIInsightsSheetView: View {
                     .liquidGlassCircle(colorScheme: colorScheme)
                     .contentShape(Circle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(LiquidGlassPressButtonStyle())
             .accessibilityLabel("Закрыть")
         }
     }

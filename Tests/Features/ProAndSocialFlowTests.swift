@@ -323,6 +323,30 @@ final class ProAndSocialFlowTests: XCTestCase {
         XCTAssertNil(container.consumePendingInviteCode())
     }
 
+    func testPendingDeepLinkHabitIDIsConsumedExactlyOnce() throws {
+        let container = try makeContainer()
+        container.pendingInviteCode = "HC-READ"
+        let initialRevision = container.dataRevision
+
+        // Пустое ожидание не меняет состояние контейнера.
+        XCTAssertNil(container.pendingDeepLinkHabitID)
+        XCTAssertNil(container.consumePendingDeepLinkHabitID())
+        XCTAssertNil(container.pendingDeepLinkHabitID)
+        XCTAssertEqual(container.pendingInviteCode, "HC-READ")
+        XCTAssertEqual(container.dataRevision, initialRevision)
+
+        let habitID = UUID()
+        container.pendingDeepLinkHabitID = habitID
+        XCTAssertEqual(container.consumePendingDeepLinkHabitID(), habitID)
+        XCTAssertNil(container.pendingDeepLinkHabitID)
+
+        // Идентификатор выдаётся только один раз, приглашение остаётся нетронутым.
+        XCTAssertNil(container.consumePendingDeepLinkHabitID())
+        XCTAssertNil(container.pendingDeepLinkHabitID)
+        XCTAssertEqual(container.pendingInviteCode, "HC-READ")
+        XCTAssertEqual(container.dataRevision, initialRevision)
+    }
+
     private func makeDefaults() throws -> UserDefaults {
         let suite = "ProAndSocialFlowTests.\(UUID().uuidString)"
         defaultsCleanup.register(suite)

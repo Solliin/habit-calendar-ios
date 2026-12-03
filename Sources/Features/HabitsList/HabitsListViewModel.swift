@@ -116,6 +116,7 @@ final class HabitsListViewModel {
 
     private var lastLoadedRevision: Int = -1
     private var lastLoadedDay: DayKey?
+    private var hasPendingOrderSave = false
 
     init(container: AppContainer) {
         self.container = container
@@ -200,6 +201,7 @@ final class HabitsListViewModel {
                 cards = []
                 lastLoadedRevision = container.dataRevision
                 lastLoadedDay = today
+                hasPendingOrderSave = false
                 return
             }
 
@@ -238,6 +240,7 @@ final class HabitsListViewModel {
             }
             lastLoadedRevision = container.dataRevision
             lastLoadedDay = today
+            hasPendingOrderSave = false
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -565,6 +568,7 @@ final class HabitsListViewModel {
         do {
             try container.repository.saveHabits(updatedHabits)
             cards = updatedCards
+            hasPendingOrderSave = false
             container.notifyDataChanged()
             lastLoadedRevision = container.dataRevision
             container.haptics.selectionChanged()
@@ -572,6 +576,82 @@ final class HabitsListViewModel {
             errorMessage = error.localizedDescription
             load()
         }
+    }
+
+    /// Перемещает карточку в памяти во время живого drag & drop перетаскивания.
+    @discardableResult
+    func reorderInMemory(sourceID: UUID, destinationID: UUID) -> Bool {
+        guard canReorderManually, sourceID != destinationID else { return false }
+
+        var reordered = filteredCards
+        guard let sourceIndex = reordered.firstIndex(where: { $0.id == sourceID }),
+              let destinationIndex = reordered.firstIndex(where: { $0.id == destinationID }),
+              sourceIndex != destinationIndex else {
+            return false
+        }
+
+        reordered.move(
+            fromOffsets: IndexSet(integer: sourceIndex),
+            toOffset: destinationIndex > sourceIndex ? destinationIndex + 1 : destinationIndex
+        )
+
+        var updatedCards: [HabitCardPresentation] = []
+        updatedCards.reserveCapacity(reordered.count)
+        for (index, card) in reordered.enumerated() {
+            var updatedHabit = card.habit
+            updatedHabit.sortOrder = index
+            updatedCards.append(
+                HabitCardPresentation(
+                    habit: updatedHabit,
+                    weekDays: card.weekDays,
+                    streakSummary: card.streakSummary,
+                    monthSummary: card.monthSummary,
+                    todayValue: card.todayValue,
+                    isScheduledToday: card.isScheduledToday,
+                    streakText: card.streakText,
+                    summaryText: card.summaryText,
+                    counterProgressText: card.counterProgressText,
+                    sharedMembersCount: card.sharedMembersCount
+                )
+            )
+        }
+
+        cards = updatedCards
+        hasPendingOrderSave = true
+        container.haptics.selectionChanged()
+        return true
+    }
+
+    /// Сохраняет накопленный после перетаскивания ручной порядок привычек в репозиторий.
+    func persistManualOrder() {
+        guard hasPendingOrderSave else { return }
+        hasPendingOrderSave = false
+
+        let updatedHabits = cards.map(\.habit)
+        guard !updatedHabits.isEmpty else { return }
+
+        errorMessage = nil
+        do {
+            try container.repository.saveHabits(updatedHabits)
+            container.notifyDataChanged()
+            lastLoadedRevision = container.dataRevision
+        } catch {
+            errorMessage = error.localizedDescription
+            load()
+        }
+    }
+
+    /// Сдвигает привычку вверх или вниз на заданное смещение в ручном режиме сортировки.
+    func moveHabit(id: UUID, offset: Int) {
+        guard canReorderManually, offset != 0 else { return }
+        let ordered = filteredCards
+        guard let index = ordered.firstIndex(where: { $0.id == id }) else { return }
+        let targetIndex = index + offset
+        guard ordered.indices.contains(targetIndex) else { return }
+        moveHabits(
+            from: IndexSet(integer: index),
+            to: offset > 0 ? targetIndex + 1 : targetIndex
+        )
     }
 
     /// Проверяет лимит и при наличии доступа создаёт новую привычку из стартового шаблона.

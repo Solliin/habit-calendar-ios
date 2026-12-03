@@ -169,7 +169,7 @@ struct HabitDetailView: View {
                     .liquidGlassCircle(colorScheme: colorScheme)
                     .contentShape(Circle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(LiquidGlassPressButtonStyle())
             .accessibilityLabel("Закрыть")
 
             Spacer()
@@ -186,7 +186,7 @@ struct HabitDetailView: View {
                     .liquidGlassCircle(colorScheme: colorScheme)
                     .contentShape(Circle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(LiquidGlassPressButtonStyle())
             .disabled(viewModel.habit == nil)
             .opacity(viewModel.habit == nil ? 0.4 : 1)
             .accessibilityLabel("Изменить привычку")

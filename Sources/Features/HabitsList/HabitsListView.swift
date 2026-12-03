@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Главный экран со списком привычек, фильтрами, поиском и быстрыми действиями.
 @MainActor
@@ -24,9 +25,11 @@ struct HabitsListView: View {
 
     @State private var viewModel: HabitsListViewModel
     @State private var ownedRouter: AppRouter
-    @State private var editMode: EditMode = .inactive
+    @State private var isReordering = false
+    @State private var draggedHabitID: UUID?
     @State private var localSheet: LocalSheet?
     @State private var pendingJoinCode: String?
+    @Namespace private var filterNamespace
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -65,27 +68,35 @@ struct HabitsListView: View {
     }
 
     private var mainContent: some View {
-        VStack(spacing: 0) {
+        let listSpacing: CGFloat = container.listDensity == .cards ? 14 : 8
+
+        return VStack(spacing: 0) {
             headerBar
                 .padding(.horizontal, 16)
                 .padding(.top, 12)
                 .padding(.bottom, 8)
 
-            List {
-                headerRows
-                contentSection
-                bottomSpacerRow
+            ScrollView(.vertical, showsIndicators: false) {
+                LazyVStack(spacing: listSpacing) {
+                    headerRows
+                    contentSection
+                    bottomSpacerRow
+                }
+                .padding(.top, 4)
             }
-            .listStyle(.plain)
-            .listSectionSpacing(0)
-            .environment(\.defaultMinListRowHeight, 0)
-            .scrollIndicators(.hidden)
-            .scrollContentBackground(.hidden)
-            .environment(\.editMode, $editMode)
         }
         .background {
             WarmAmbientBackground(colorScheme: colorScheme)
         }
+        .onDrop(
+            of: [.text],
+            delegate: HabitReorderFallbackDropDelegate(
+                draggedHabitID: $draggedHabitID,
+                onFinishDrag: {
+                    viewModel.persistManualOrder()
+                }
+            )
+        )
         .overlay(alignment: .bottom) {
             bottomOverlay
         }
@@ -128,19 +139,30 @@ struct HabitsListView: View {
         .onAppear {
             viewModel.syncIfNeeded()
         }
+        .onDisappear {
+            draggedHabitID = nil
+            viewModel.persistManualOrder()
+        }
         .onChange(of: container.dataRevision) { _, _ in
             viewModel.syncIfNeeded()
         }
         .onChange(of: scenePhase) { _, newPhase in
             if newPhase == .active {
                 viewModel.syncIfNeeded()
+            } else {
+                draggedHabitID = nil
+                viewModel.persistManualOrder()
             }
         }
         .onChange(of: viewModel.canReorderManually) { _, canReorder in
-            if !canReorder && editMode == .active {
-                withAnimation(.snappy(duration: 0.2)) {
-                    editMode = .inactive
+            if !canReorder && isReordering {
+                withAnimation(AppMotion.snappy(reduceMotion: reduceMotion, duration: 0.2)) {
+                    isReordering = false
                 }
+            }
+            if !canReorder {
+                draggedHabitID = nil
+                viewModel.persistManualOrder()
             }
         }
     }
@@ -223,14 +245,14 @@ struct HabitsListView: View {
                         .liquidGlassCircle(colorScheme: colorScheme)
                         .contentShape(Circle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(LiquidGlassPressButtonStyle())
                 .accessibilityLabel("Поиск")
 
                 Menu {
                     ForEach(HabitSortOrder.allCases) { order in
                         Button {
                             container.haptics.selectionChanged()
-                            withAnimation(.snappy(duration: 0.2)) {
+                            withAnimation(AppMotion.snappy(reduceMotion: reduceMotion, duration: 0.2)) {
                                 viewModel.sortOrder = order
                             }
                         } label: {
@@ -247,18 +269,18 @@ struct HabitsListView: View {
 
                         Button {
                             container.haptics.selectionChanged()
-                            withAnimation(.snappy(duration: 0.2)) {
-                                editMode = editMode == .active ? .inactive : .active
+                            withAnimation(AppMotion.snappy(reduceMotion: reduceMotion, duration: 0.2)) {
+                                isReordering.toggle()
                             }
                         } label: {
                             Label(
-                                editMode == .active ? "Завершить сортировку" : "Изменить порядок",
-                                systemImage: editMode == .active ? "checkmark.circle" : "line.3.horizontal"
+                                isReordering ? "Завершить сортировку" : "Изменить порядок",
+                                systemImage: isReordering ? "checkmark.circle" : "line.3.horizontal"
                             )
                         }
                     }
                 } label: {
-                    let isSortActive = viewModel.sortOrder != .manual || editMode == .active
+                    let isSortActive = viewModel.sortOrder != .manual || isReordering
                     Image(systemName: "arrow.up.arrow.down")
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(isSortActive ? surface.warmAccent : surface.primaryText)
@@ -283,7 +305,7 @@ struct HabitsListView: View {
                             .liquidGlassCircle(colorScheme: colorScheme)
                             .contentShape(Circle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(LiquidGlassPressButtonStyle())
                     .accessibilityLabel("Добавить привычку")
                 }
             }
@@ -297,18 +319,12 @@ struct HabitsListView: View {
                 container.storageFallbackMessage
                     ?? "Не удалось открыть локальное хранилище. Данные работают в памяти и не сохранятся после перезапуска."
             )
-            .listRowSeparator(.hidden)
-            .listRowBackground(Color.clear)
-            .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
-            .deleteDisabled(true)
+            .padding(.horizontal, 16)
         }
 
         if viewModel.isSearchVisible {
             searchBar
-                .listRowSeparator(.hidden)
-                .listRowBackground(Color.clear)
-                .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 10, trailing: 16))
-                .deleteDisabled(true)
+                .padding(.horizontal, 16)
         }
 
         if !viewModel.friendStories.isEmpty || !viewModel.cards.isEmpty {
@@ -318,32 +334,22 @@ struct HabitsListView: View {
                     localSheet = .friendStory(story.id)
                 },
                 onTapInvite: {
+                    container.haptics.impactLight()
                     if managesRootSheets {
                         pendingJoinCode = container.consumePendingInviteCode()
                     }
                     activeRouter.openJoinCircle()
                 }
             )
-            .listRowSeparator(.hidden)
-            .listRowBackground(Color.clear)
-            .listRowInsets(EdgeInsets(top: 2, leading: 0, bottom: 10, trailing: 0))
-            .deleteDisabled(true)
         }
 
         if !viewModel.cards.isEmpty {
             filterAndStatusRow
-                .listRowSeparator(.hidden)
-                .listRowBackground(Color.clear)
-                .listRowInsets(EdgeInsets(top: 2, leading: 0, bottom: 10, trailing: 0))
-                .deleteDisabled(true)
         }
 
         if let errorMessage = viewModel.errorMessage {
             errorBanner(errorMessage)
-                .listRowSeparator(.hidden)
-                .listRowBackground(Color.clear)
-                .listRowInsets(EdgeInsets(top: 2, leading: 16, bottom: 10, trailing: 16))
-                .deleteDisabled(true)
+                .padding(.horizontal, 16)
         }
     }
 
@@ -368,54 +374,65 @@ struct HabitsListView: View {
                         .foregroundStyle(surface.secondaryText)
                         .frame(width: 24, height: 24)
                 }
-                .buttonStyle(.borderless)
+                .buttonStyle(.plain)
                 .accessibilityLabel("Очистить поиск")
             }
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
-        .liquidGlassCard(
-            cornerRadius: 16,
-            tint: surface.secondarySurface.opacity(colorScheme == .dark ? 0.78 : 0.84),
-            colorScheme: colorScheme
-        )
+        .liquidGlassChrome(cornerRadius: 18, colorScheme: colorScheme)
         .transition(.opacity.combined(with: .move(edge: .top)))
     }
 
     private var filterAndStatusRow: some View {
         HStack(spacing: 8) {
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
+                HStack(spacing: 4) {
                     ForEach(HabitFilter.allCases) { filterOption in
                         let isSelected = viewModel.filter == filterOption
                         Button {
+                            guard viewModel.filter != filterOption else { return }
                             container.haptics.selectionChanged()
-                            withAnimation(.snappy(duration: 0.2)) {
+                            withAnimation(
+                                AppMotion.spring(
+                                    reduceMotion: reduceMotion,
+                                    response: 0.30,
+                                    dampingFraction: 0.80
+                                )
+                            ) {
                                 viewModel.filter = filterOption
                             }
                         } label: {
                             Text(filterOption.title)
-                                .font(.system(.footnote, design: .rounded, weight: .semibold))
-                                .foregroundStyle(isSelected ? surface.canvas : surface.primaryText.opacity(0.82))
+                                .font(.system(.footnote, design: .rounded, weight: isSelected ? .bold : .semibold))
+                                .foregroundStyle(isSelected ? surface.warmAccent : surface.secondaryText)
                                 .padding(.horizontal, 14)
                                 .padding(.vertical, 8)
-                                .background(
-                                    Capsule()
-                                        .fill(isSelected ? surface.primaryText : surface.secondarySurface)
-                                )
+                                .background {
+                                    if isSelected {
+                                        LiquidGlassSelectionLens(
+                                            colorScheme: colorScheme,
+                                            tint: surface.warmAccent
+                                        )
+                                        .matchedGeometryEffect(id: "activeFilter", in: filterNamespace)
+                                    }
+                                }
+                                .contentShape(Capsule())
                         }
-                        .buttonStyle(.borderless)
+                        .buttonStyle(.plain)
                     }
                 }
+                .padding(4)
+                .liquidGlassCapsule(colorScheme: colorScheme)
                 .padding(.horizontal, 16)
-                .padding(.vertical, 2)
+                .padding(.vertical, 6)
             }
 
-            if editMode == .active {
+            if isReordering {
                 Button {
                     container.haptics.selectionChanged()
-                    withAnimation(.snappy(duration: 0.2)) {
-                        editMode = .inactive
+                    withAnimation(AppMotion.snappy(reduceMotion: reduceMotion, duration: 0.2)) {
+                        isReordering = false
                     }
                 } label: {
                     Text("Готово")
@@ -427,8 +444,9 @@ struct HabitsListView: View {
                             Capsule()
                                 .fill(surface.warmAccent.opacity(colorScheme == .dark ? 0.20 : 0.12))
                         )
+                        .liquidGlassCapsule(colorScheme: colorScheme)
                 }
-                .buttonStyle(.borderless)
+                .buttonStyle(LiquidGlassPressButtonStyle())
                 .padding(.trailing, 16)
             }
         }
@@ -439,9 +457,8 @@ struct HabitsListView: View {
     @ViewBuilder
     private var contentSection: some View {
         let visibleCards = viewModel.filteredCards
-        let rowInsets = container.listDensity == .cards
-            ? EdgeInsets(top: 7, leading: 16, bottom: 7, trailing: 16)
-            : EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16)
+        let cardCornerRadius: CGFloat = container.listDensity == .cards ? 26 : 20
+        let cardShape = RoundedRectangle(cornerRadius: cardCornerRadius, style: .continuous)
 
         if viewModel.cards.isEmpty {
             EmptyStateView(
@@ -453,47 +470,94 @@ struct HabitsListView: View {
                     openCreateOrPaywall()
                 }
             )
-            .listRowSeparator(.hidden)
-            .listRowBackground(Color.clear)
-            .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 10, trailing: 16))
-            .deleteDisabled(true)
+            .padding(.horizontal, 16)
 
             quickTemplatesSection
-                .listRowSeparator(.hidden)
-                .listRowBackground(Color.clear)
-                .listRowInsets(EdgeInsets(top: 10, leading: 16, bottom: 6, trailing: 16))
-                .deleteDisabled(true)
+                .padding(.horizontal, 16)
         } else if visibleCards.isEmpty {
             filteredEmptyState
-                .listRowSeparator(.hidden)
-                .listRowBackground(Color.clear)
-                .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
-                .deleteDisabled(true)
+                .padding(.horizontal, 16)
         } else {
-            ForEach(visibleCards) { card in
-                habitRow(for: card)
-                    .contextMenu {
-                        cardContextMenu(for: card)
-                    }
-                    .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                        Button {
-                            Task {
-                                await viewModel.archiveHabit(habitID: card.id)
-                            }
-                        } label: {
-                            Label("В архив", systemImage: "archivebox")
+            ForEach(Array(visibleCards.enumerated()), id: \.element.id) { index, card in
+                HStack(spacing: 10) {
+                    habitRow(for: card)
+                        .contentShape(.contextMenuPreview, cardShape)
+                        .contentShape(.dragPreview, cardShape)
+                        .contextMenu {
+                            cardContextMenu(for: card)
                         }
-                        .tint(surface.warmAccent)
+                        .modifier(
+                            HabitCardReorderModifier(
+                                isEnabled: viewModel.canReorderManually,
+                                habitID: card.id,
+                                draggedHabitID: $draggedHabitID,
+                                reduceMotion: reduceMotion,
+                                onReorder: { sourceID, destinationID in
+                                    viewModel.reorderInMemory(sourceID: sourceID, destinationID: destinationID)
+                                },
+                                onFinishDrag: {
+                                    viewModel.persistManualOrder()
+                                }
+                            )
+                        )
+
+                    if isReordering && viewModel.canReorderManually {
+                        reorderControlsCapsule(
+                            habitID: card.id,
+                            canMoveUp: index > 0,
+                            canMoveDown: index + 1 < visibleCards.count
+                        )
                     }
-                    .listRowSeparator(.hidden)
-                    .listRowBackground(Color.clear)
-                    .listRowInsets(rowInsets)
-                    .deleteDisabled(true)
+                }
+                .opacity(draggedHabitID == card.id ? 0.55 : 1.0)
+                .scaleEffect(draggedHabitID == card.id ? 0.985 : 1.0)
+                .padding(.horizontal, 16)
             }
-            .onMove(perform: viewModel.canReorderManually ? { source, destination in
-                viewModel.moveHabits(from: source, to: destination)
-            } : nil)
         }
+    }
+
+    private func reorderControlsCapsule(
+        habitID: UUID,
+        canMoveUp: Bool,
+        canMoveDown: Bool
+    ) -> some View {
+        VStack(spacing: 2) {
+            Button {
+                withAnimation(AppMotion.spring(reduceMotion: reduceMotion, response: 0.28, dampingFraction: 0.84)) {
+                    viewModel.moveHabit(id: habitID, offset: -1)
+                }
+            } label: {
+                Image(systemName: "chevron.up")
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(canMoveUp ? surface.warmAccent : surface.secondaryText.opacity(0.35))
+                    .frame(width: 34, height: 32)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(!canMoveUp)
+            .accessibilityLabel("Поднять выше")
+
+            Rectangle()
+                .fill(surface.divider)
+                .frame(width: 18, height: 1)
+
+            Button {
+                withAnimation(AppMotion.spring(reduceMotion: reduceMotion, response: 0.28, dampingFraction: 0.84)) {
+                    viewModel.moveHabit(id: habitID, offset: 1)
+                }
+            } label: {
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(canMoveDown ? surface.warmAccent : surface.secondaryText.opacity(0.35))
+                    .frame(width: 34, height: 32)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(!canMoveDown)
+            .accessibilityLabel("Опустить ниже")
+        }
+        .padding(.vertical, 4)
+        .liquidGlassCapsule(colorScheme: colorScheme)
     }
 
     @ViewBuilder
@@ -681,10 +745,6 @@ struct HabitsListView: View {
     private var bottomSpacerRow: some View {
         Color.clear
             .frame(height: 112)
-            .listRowSeparator(.hidden)
-            .listRowBackground(Color.clear)
-            .listRowInsets(EdgeInsets())
-            .deleteDisabled(true)
     }
 
     // MARK: - Banners & Bottom Overlay
@@ -765,7 +825,7 @@ struct HabitsListView: View {
         HStack(spacing: 12) {
             Text(action.message)
                 .font(.system(.footnote, design: .rounded, weight: .medium))
-                .foregroundStyle(surface.canvas)
+                .foregroundStyle(Color.white)
                 .lineLimit(2)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
@@ -783,7 +843,7 @@ struct HabitsListView: View {
             } label: {
                 Image(systemName: "xmark")
                     .font(.system(size: 11, weight: .bold))
-                    .foregroundStyle(surface.canvas.opacity(0.75))
+                    .foregroundStyle(Color.white.opacity(0.72))
                     .frame(width: 22, height: 22)
                     .contentShape(Rectangle())
             }
@@ -792,15 +852,23 @@ struct HabitsListView: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
-        .background(
+        .background {
             Capsule()
-                .fill(surface.primaryText)
-                .shadow(
-                    color: Color.black.opacity(colorScheme == .dark ? 0.45 : 0.16),
-                    radius: 12,
-                    x: 0,
-                    y: 4
+                .fill(.ultraThinMaterial)
+                .overlay(
+                    Capsule()
+                        .fill(Color(red: 0.11, green: 0.10, blue: 0.09).opacity(colorScheme == .dark ? 0.62 : 0.72))
                 )
+                .shadow(
+                    color: Color.black.opacity(colorScheme == .dark ? 0.44 : 0.18),
+                    radius: 14,
+                    x: 0,
+                    y: 6
+                )
+        }
+        .overlay(
+            Capsule()
+                .strokeBorder(Color.white.opacity(colorScheme == .dark ? 0.20 : 0.26), lineWidth: 1)
         )
     }
 
@@ -823,6 +891,130 @@ struct HabitsListView: View {
         guard let code = container.consumePendingInviteCode() else { return }
         pendingJoinCode = code
         activeRouter.openJoinCircle()
+    }
+}
+
+private struct HabitCardReorderModifier: ViewModifier {
+    let isEnabled: Bool
+    let habitID: UUID
+    @Binding var draggedHabitID: UUID?
+    let reduceMotion: Bool
+    let onReorder: (UUID, UUID) -> Bool
+    let onFinishDrag: () -> Void
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if isEnabled {
+            content
+                .onDrag {
+                    draggedHabitID = habitID
+                    return HabitDragItemProvider(habitID: habitID) {
+                        if draggedHabitID == habitID {
+                            draggedHabitID = nil
+                        }
+                        onFinishDrag()
+                    }
+                }
+                .onDrop(
+                    of: [.text],
+                    delegate: HabitReorderDropDelegate(
+                        targetHabitID: habitID,
+                        draggedHabitID: $draggedHabitID,
+                        reduceMotion: reduceMotion,
+                        onReorder: onReorder,
+                        onFinishDrag: onFinishDrag
+                    )
+                )
+        } else {
+            content
+        }
+    }
+}
+
+private struct HabitReorderDropDelegate: DropDelegate {
+    let targetHabitID: UUID
+    @Binding var draggedHabitID: UUID?
+    let reduceMotion: Bool
+    let onReorder: (UUID, UUID) -> Bool
+    let onFinishDrag: () -> Void
+
+    func validateDrop(info: DropInfo) -> Bool {
+        MainActor.assumeIsolated {
+            draggedHabitID != nil
+        }
+    }
+
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        DropProposal(operation: .move)
+    }
+
+    func dropEntered(info: DropInfo) {
+        MainActor.assumeIsolated {
+            guard let sourceID = draggedHabitID, sourceID != targetHabitID else { return }
+            withAnimation(AppMotion.spring(reduceMotion: reduceMotion, response: 0.28, dampingFraction: 0.84)) {
+                _ = onReorder(sourceID, targetHabitID)
+            }
+        }
+    }
+
+    func performDrop(info: DropInfo) -> Bool {
+        MainActor.assumeIsolated {
+            draggedHabitID = nil
+            onFinishDrag()
+            return true
+        }
+    }
+}
+
+private final class DragEndBox: @unchecked Sendable {
+    private let block: @MainActor () -> Void
+
+    init(_ block: @escaping @MainActor () -> Void) {
+        self.block = block
+    }
+
+    func run() {
+        Task { @MainActor in
+            block()
+        }
+    }
+}
+
+private final class HabitDragItemProvider: NSItemProvider {
+    private let endBox: DragEndBox
+
+    init(habitID: UUID, onEnd: @escaping @MainActor () -> Void) {
+        self.endBox = DragEndBox(onEnd)
+        super.init()
+        registerObject(habitID.uuidString as NSString, visibility: .all)
+    }
+
+    deinit {
+        endBox.run()
+    }
+}
+
+private struct HabitReorderFallbackDropDelegate: DropDelegate {
+    @Binding var draggedHabitID: UUID?
+    let onFinishDrag: () -> Void
+
+    func validateDrop(info: DropInfo) -> Bool {
+        MainActor.assumeIsolated {
+            draggedHabitID != nil
+        }
+    }
+
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        let isActive = MainActor.assumeIsolated { draggedHabitID != nil }
+        return DropProposal(operation: isActive ? .move : .cancel)
+    }
+
+    func performDrop(info: DropInfo) -> Bool {
+        MainActor.assumeIsolated {
+            draggedHabitID = nil
+            onFinishDrag()
+            return true
+        }
     }
 }
 
