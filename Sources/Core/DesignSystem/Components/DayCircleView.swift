@@ -13,6 +13,12 @@ struct DayCircleView: View, Equatable {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ScaledMetric(relativeTo: .caption) private var textScaleBase: CGFloat = 10
 
+    @State private var popScale: CGFloat = 1.0
+    @State private var rippleTrigger = 0
+    @State private var isShowingRipple = false
+    @State private var rippleScale: CGFloat = 1.0
+    @State private var rippleOpacity: Double = 0
+
     let label: String
     let progress: Double
     let isCompleted: Bool
@@ -126,6 +132,15 @@ struct DayCircleView: View, Equatable {
 
     var body: some View {
         ZStack {
+            if isShowingRipple {
+                Circle()
+                    .stroke(palette.accent, lineWidth: 2)
+                    .frame(width: diameter, height: diameter)
+                    .scaleEffect(rippleScale)
+                    .opacity(rippleOpacity)
+                    .allowsHitTesting(false)
+            }
+
             Circle()
                 .fill(circleFillColor)
                 .frame(width: diameter, height: diameter)
@@ -187,11 +202,41 @@ struct DayCircleView: View, Equatable {
                     .padding(.horizontal, 2)
             }
         }
+        .scaleEffect(popScale)
         .frame(width: diameter + 6, height: diameter + 6)
         .animation(
             AppMotion.spring(reduceMotion: reduceMotion, response: 0.28, dampingFraction: 0.84),
             value: VisualAnimationState(progress: clampedProgress, isCompleted: isCompleted)
         )
+        .onChange(of: isCompleted) { wasCompleted, nowCompleted in
+            guard !wasCompleted, nowCompleted, AppMotion.shouldAnimate(reduceMotion: reduceMotion) else {
+                return
+            }
+            rippleScale = 1.0
+            rippleOpacity = 0.55
+            isShowingRipple = true
+            withAnimation(.spring(response: 0.24, dampingFraction: 0.56)) {
+                popScale = 1.13
+            }
+            rippleTrigger &+= 1
+        }
+        .task(id: rippleTrigger) {
+            guard rippleTrigger > 0 else { return }
+            await Task.yield()
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeOut(duration: 0.34)) {
+                rippleScale = 1.44
+                rippleOpacity = 0.0
+            }
+            try? await Task.sleep(for: .milliseconds(115))
+            guard !Task.isCancelled else { return }
+            withAnimation(.spring(response: 0.26, dampingFraction: 0.72)) {
+                popScale = 1.0
+            }
+            try? await Task.sleep(for: .milliseconds(240))
+            guard !Task.isCancelled else { return }
+            isShowingRipple = false
+        }
     }
 }
 

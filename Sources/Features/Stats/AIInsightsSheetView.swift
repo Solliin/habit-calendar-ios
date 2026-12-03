@@ -81,11 +81,11 @@ struct AIInsightsSheetView: View {
                             .tint(surface.warmAccent)
                     } else {
                         Image(systemName: "arrow.clockwise")
-                            .font(.system(size: 15, weight: .semibold))
+                            .font(.system(size: 16, weight: .semibold))
                             .foregroundStyle(surface.primaryText)
                     }
                 }
-                .frame(width: 38, height: 38)
+                .frame(width: 42, height: 42)
                 .liquidGlassCircle(colorScheme: colorScheme)
                 .contentShape(Circle())
             }
@@ -97,9 +97,9 @@ struct AIInsightsSheetView: View {
                 dismiss()
             } label: {
                 Text("✕")
-                    .font(.system(size: 15, weight: .semibold, design: .rounded))
+                    .font(.system(size: 16, weight: .semibold, design: .rounded))
                     .foregroundStyle(surface.primaryText)
-                    .frame(width: 38, height: 38)
+                    .frame(width: 42, height: 42)
                     .liquidGlassCircle(colorScheme: colorScheme)
                     .contentShape(Circle())
             }

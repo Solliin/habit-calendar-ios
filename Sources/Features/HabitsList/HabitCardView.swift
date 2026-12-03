@@ -4,6 +4,7 @@ import SwiftUI
 @MainActor
 struct HabitCardView: View {
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     let card: HabitCardPresentation
     let onSelectCard: () -> Void
@@ -49,14 +50,14 @@ struct HabitCardView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.borderless)
+                .buttonStyle(SubtleCardPressButtonStyle())
                 .layoutPriority(1)
 
                 if card.sharedMembersCount > 0 {
                     Button(action: onSelectCard) {
                         sharedMembersBadge(palette: palette)
                     }
-                    .buttonStyle(.borderless)
+                    .buttonStyle(SubtleCardPressButtonStyle())
                     .fixedSize(horizontal: true, vertical: false)
                 }
 
@@ -69,6 +70,7 @@ struct HabitCardView: View {
                                 .monospacedDigit()
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.85)
+                                .conditionalNumericTransition(reduceMotion: reduceMotion)
 
                             Image(systemName: "pencil")
                                 .font(.system(size: 10, weight: .semibold))
@@ -88,7 +90,7 @@ struct HabitCardView: View {
                                 )
                         )
                     }
-                    .buttonStyle(.borderless)
+                    .buttonStyle(CompactControlPressButtonStyle())
                     .fixedSize(horizontal: true, vertical: false)
                     .accessibilityLabel("Прогресс на сегодня: \(counterText)")
                     .accessibilityHint("Нажмите, чтобы ввести точное значение")
@@ -102,6 +104,7 @@ struct HabitCardView: View {
                             .monospacedDigit()
                             .lineLimit(1)
                             .minimumScaleFactor(0.85)
+                            .conditionalNumericTransition(reduceMotion: reduceMotion)
                             .padding(.horizontal, 10)
                             .padding(.vertical, 5)
                             .background(
@@ -109,7 +112,7 @@ struct HabitCardView: View {
                                     .fill(palette.subCardBackground.opacity(colorScheme == .dark ? 0.92 : 0.85))
                             )
                     }
-                    .buttonStyle(.borderless)
+                    .buttonStyle(CompactControlPressButtonStyle())
                     .fixedSize(horizontal: true, vertical: false)
                 }
             }
@@ -146,7 +149,7 @@ struct HabitCardView: View {
                         .frame(maxWidth: .infinity)
                         .contentShape(Rectangle())
                     }
-                    .buttonStyle(.borderless)
+                    .buttonStyle(DayCirclePressButtonStyle())
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel("\(day.weekday.shortTitle), \(day.dayNumberText)")
                     .accessibilityValue(dayAccessibilityValue(for: day))
@@ -162,10 +165,11 @@ struct HabitCardView: View {
                             .monospacedDigit()
                             .lineLimit(1)
                             .minimumScaleFactor(0.85)
+                            .conditionalNumericTransition(reduceMotion: reduceMotion)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .contentShape(Rectangle())
                     }
-                    .buttonStyle(.borderless)
+                    .buttonStyle(SubtleCardPressButtonStyle())
 
                     counterStepperCapsule(palette: palette, surface: surface)
                 }
@@ -176,11 +180,12 @@ struct HabitCardView: View {
                         .foregroundStyle(surface.secondaryText)
                         .monospacedDigit()
                         .multilineTextAlignment(.center)
+                        .conditionalNumericTransition(reduceMotion: reduceMotion)
                         .frame(maxWidth: .infinity, alignment: .center)
                         .fixedSize(horizontal: false, vertical: true)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.borderless)
+                .buttonStyle(SubtleCardPressButtonStyle())
             }
         }
         .padding(.horizontal, 16)
@@ -232,7 +237,7 @@ struct HabitCardView: View {
                     .frame(width: 34, height: 30)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.borderless)
+            .buttonStyle(CompactControlPressButtonStyle())
             .disabled(card.todayValue <= 0)
             .accessibilityLabel("Уменьшить значение на сегодня")
 
@@ -249,7 +254,7 @@ struct HabitCardView: View {
                     .frame(width: 34, height: 30)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.borderless)
+            .buttonStyle(CompactControlPressButtonStyle())
             .accessibilityLabel("Увеличить значение на сегодня")
         }
         .background(
@@ -350,7 +355,7 @@ struct CompactHabitRowView: View {
                 }
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.borderless)
+            .buttonStyle(SubtleCardPressButtonStyle())
 
             if card.habit.goalType.isCounter {
                 compactCounterControls(palette: palette, surface: surface)
@@ -393,7 +398,7 @@ struct CompactHabitRowView: View {
             .contentShape(Circle())
             .animation(AppMotion.fastFade(reduceMotion: reduceMotion), value: card.isCompletedToday)
         }
-        .buttonStyle(.borderless)
+        .buttonStyle(DayCirclePressButtonStyle())
         .accessibilityLabel("\(card.habit.title), сегодня")
         .accessibilityValue(card.isCompletedToday ? "Выполнено" : "Не выполнено")
     }
@@ -408,6 +413,7 @@ struct CompactHabitRowView: View {
                     .foregroundStyle(palette.accent)
                     .monospacedDigit()
                     .lineLimit(1)
+                    .conditionalNumericTransition(reduceMotion: reduceMotion)
                     .padding(.horizontal, 9)
                     .padding(.vertical, 6)
                     .background(
@@ -422,7 +428,7 @@ struct CompactHabitRowView: View {
                             )
                     )
             }
-            .buttonStyle(.borderless)
+            .buttonStyle(CompactControlPressButtonStyle())
             .accessibilityLabel("Прогресс на сегодня: \(card.counterProgressText ?? compactProgress)")
             .accessibilityHint("Нажмите, чтобы ввести точное значение")
 
@@ -440,7 +446,7 @@ struct CompactHabitRowView: View {
                         .frame(width: 28, height: 28)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.borderless)
+                .buttonStyle(CompactControlPressButtonStyle())
                 .disabled(card.todayValue <= 0)
                 .accessibilityLabel("Уменьшить значение на сегодня")
 
@@ -457,7 +463,7 @@ struct CompactHabitRowView: View {
                         .frame(width: 28, height: 28)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.borderless)
+                .buttonStyle(CompactControlPressButtonStyle())
                 .accessibilityLabel("Увеличить значение на сегодня")
             }
             .background(

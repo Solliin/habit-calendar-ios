@@ -125,8 +125,8 @@ struct StatsView: View {
             titleForOption: \.title,
             colorScheme: colorScheme,
             accessibilityLabelText: "Период статистики",
+            onHapticTick: { container.haptics.selectionChanged() },
             onSelect: { period in
-                container.haptics.selectionChanged()
                 viewModel.selectPeriod(period)
             }
         )

@@ -77,7 +77,6 @@ final class SettingsViewModel {
         set {
             guard container.appearanceMode != newValue else { return }
             container.appearanceMode = newValue
-            container.haptics.selectionChanged()
         }
     }
 
@@ -87,7 +86,18 @@ final class SettingsViewModel {
         set {
             guard container.listDensity != newValue else { return }
             container.listDensity = newValue
-            container.haptics.selectionChanged()
+        }
+    }
+
+    /// Включён ли тактильный отклик (вибрация) при действиях в интерфейсе.
+    var hapticsEnabled: Bool {
+        get { container.hapticsEnabled }
+        set {
+            guard container.hapticsEnabled != newValue else { return }
+            container.hapticsEnabled = newValue
+            if newValue {
+                container.haptics.impactRigid(intensity: 0.65)
+            }
         }
     }
 

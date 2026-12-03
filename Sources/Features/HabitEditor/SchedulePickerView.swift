@@ -43,42 +43,17 @@ struct SchedulePickerView: View {
     // MARK: - Subviews
 
     private var scheduleKindSelector: some View {
-        HStack(spacing: 6) {
-            ForEach(EditorScheduleKind.allCases) { kind in
-                let isSelected = scheduleKind == kind
-                Button {
-                    scheduleKind = kind
-                    onSelectionChanged?()
-                } label: {
-                    Text(kind.title)
-                        .font(.system(.footnote, design: .rounded).weight(.semibold))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.68)
-                        .foregroundStyle(
-                            isSelected
-                                ? palette.accentContrastForeground
-                                : surface.primaryText.opacity(0.84)
-                        )
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 8)
-                        .padding(.horizontal, 6)
-                        .background(
-                            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                .fill(isSelected ? palette.accent : Color.clear)
-                        )
-                }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(isSelected ? .isSelected : [])
+        LiquidGlassSegmentedControl(
+            options: EditorScheduleKind.allCases,
+            selected: scheduleKind,
+            titleForOption: \.title,
+            colorScheme: colorScheme,
+            accentTint: palette.accent,
+            accessibilityLabelText: "Тип расписания",
+            onHapticTick: { onSelectionChanged?() },
+            onSelect: { kind in
+                scheduleKind = kind
             }
-        }
-        .padding(4)
-        .background(
-            RoundedRectangle(cornerRadius: 13, style: .continuous)
-                .fill(surface.secondarySurface)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 13, style: .continuous)
-                .stroke(surface.divider, lineWidth: 1)
         )
     }
 

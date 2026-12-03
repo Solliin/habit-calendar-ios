@@ -50,8 +50,13 @@ struct MainTabView: View {
     @State private var selectedTab: AppTab = .habits
     @State private var router = AppRouter()
     @State private var pendingJoinCode: String?
-    @State private var dragX: CGFloat?
+    @State private var dragCenterX: CGFloat?
+    @State private var dragAnchorX: CGFloat?
+    @State private var scrubbingTab: AppTab?
+    @State private var dragStartShowsAddOrb: Bool?
     @State private var isScrubbingTabs = false
+    @State private var lastDragX: CGFloat?
+    @State private var lensSpeed: CGFloat = 0
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -127,6 +132,11 @@ struct MainTabView: View {
 
     private func floatingTabOverlay(surface: AppSurfacePalette) -> some View {
         let tabs = AppTab.allCases
+        let displayedTab = scrubbingTab ?? selectedTab
+        let showsAddOrb = isScrubbingTabs
+            ? (dragStartShowsAddOrb ?? (selectedTab == .habits))
+            : (selectedTab == .habits)
+        let shouldAnimate = AppMotion.shouldAnimate(reduceMotion: reduceMotion)
 
         return HStack(spacing: 10) {
             GeometryReader { proxy in
@@ -134,20 +144,22 @@ struct MainTabView: View {
                 let slotWidth = max(1, proxy.size.width / CGFloat(tabCount))
                 let selectedIndex = tabs.firstIndex(of: selectedTab) ?? 0
                 let restingCenterX = (CGFloat(selectedIndex) + 0.5) * slotWidth
-                let rawCenterX = dragX ?? restingCenterX
-                let clampedCenterX = min(
-                    max(rawCenterX, slotWidth * 0.5),
-                    max(slotWidth * 0.5, proxy.size.width - slotWidth * 0.5)
-                )
+                let minCenterX = slotWidth * 0.5
+                let maxCenterX = max(minCenterX, proxy.size.width - slotWidth * 0.5)
+                let clampedCenterX = min(max(dragCenterX ?? restingCenterX, minCenterX), maxCenterX)
+                let normalizedShift = (clampedCenterX / max(1, proxy.size.width)) * 2 - 1
+                let scaleX: CGFloat = (shouldAnimate && isScrubbingTabs) ? (1.04 + 0.06 * lensSpeed) : 1.0
+                let scaleY: CGFloat = (shouldAnimate && isScrubbingTabs) ? (1.05 - 0.04 * lensSpeed) : 1.0
 
                 ZStack(alignment: .leading) {
                     LiquidGlassSelectionLens(
                         colorScheme: colorScheme,
                         tint: surface.warmAccent,
-                        isLifted: isScrubbingTabs
+                        isLifted: isScrubbingTabs,
+                        specularShift: normalizedShift
                     )
                     .frame(width: slotWidth, height: proxy.size.height)
-                    .scaleEffect(x: isScrubbingTabs ? 1.05 : 1.0, y: isScrubbingTabs ? 1.07 : 1.0)
+                    .scaleEffect(x: scaleX, y: scaleY)
                     .position(x: clampedCenterX, y: proxy.size.height * 0.5)
                     .animation(
                         AppMotion.snappy(reduceMotion: reduceMotion, duration: 0.16),
@@ -156,7 +168,11 @@ struct MainTabView: View {
 
                     HStack(spacing: 0) {
                         ForEach(tabs) { tab in
-                            tabSlotLabel(for: tab, surface: surface)
+                            tabSlotLabel(
+                                for: tab,
+                                isHighlighted: displayedTab == tab,
+                                surface: surface
+                            )
                         }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -165,32 +181,69 @@ struct MainTabView: View {
                 .gesture(
                     DragGesture(minimumDistance: 0, coordinateSpace: .local)
                         .onChanged { value in
-                            let hoveredIndex = min(
-                                tabCount - 1,
-                                max(0, Int(value.location.x / slotWidth))
-                            )
-                            let hoveredTab = tabs[hoveredIndex]
+                            if abs(value.translation.width) > 5 {
+                                let startIndex = min(tabCount - 1, max(0, Int(value.startLocation.x / slotWidth)))
+                                let startedOnSelected = startIndex == selectedIndex
 
-                            if abs(value.translation.width) > 6 {
                                 if !isScrubbingTabs {
                                     isScrubbingTabs = true
+                                    dragStartShowsAddOrb = (selectedTab == .habits)
+                                    scrubbingTab = selectedTab
+                                    let initialAnchor = startedOnSelected ? restingCenterX : value.startLocation.x
+                                    dragAnchorX = initialAnchor
+                                    lastDragX = initialAnchor
                                 }
-                                dragX = value.location.x
-                                if hoveredTab != selectedTab {
+
+                                let rawCenter = startedOnSelected
+                                    ? ((dragAnchorX ?? restingCenterX) + value.translation.width)
+                                    : value.location.x
+                                let clampedCenter = min(max(rawCenter, minCenterX), maxCenterX)
+
+                                let delta = abs(clampedCenter - (lastDragX ?? clampedCenter))
+                                let instantSpeed = min(1.0, delta / 14.0)
+                                lensSpeed = lensSpeed * 0.6 + instantSpeed * 0.4
+                                lastDragX = clampedCenter
+
+                                if startedOnSelected || dragCenterX != nil {
+                                    dragCenterX = clampedCenter
+                                } else {
+                                    withAnimation(AppMotion.snappy(reduceMotion: reduceMotion, duration: 0.12)) {
+                                        dragCenterX = clampedCenter
+                                    }
+                                }
+
+                                let currentDisplayed = scrubbingTab ?? selectedTab
+                                let currentIndex = tabs.firstIndex(of: currentDisplayed) ?? selectedIndex
+                                let deadband = slotWidth * 0.10
+                                var nextIndex = currentIndex
+
+                                if clampedCenter > CGFloat(currentIndex + 1) * slotWidth + deadband {
+                                    nextIndex = min(tabCount - 1, Int(clampedCenter / slotWidth))
+                                } else if clampedCenter < CGFloat(currentIndex) * slotWidth - deadband {
+                                    nextIndex = max(0, min(tabCount - 1, Int(clampedCenter / slotWidth)))
+                                }
+
+                                if nextIndex != currentIndex {
+                                    scrubbingTab = tabs[nextIndex]
                                     container.haptics.selectionChanged()
-                                    selectedTab = hoveredTab
                                 }
                             }
                         }
                         .onEnded { value in
-                            let targetIndex = min(
-                                tabCount - 1,
-                                max(0, Int(value.location.x / slotWidth))
-                            )
+                            let targetIndex: Int
+                            if isScrubbingTabs {
+                                let clampedCenter = min(max(dragCenterX ?? restingCenterX, minCenterX), maxCenterX)
+                                targetIndex = min(tabCount - 1, max(0, Int(clampedCenter / slotWidth)))
+                            } else {
+                                targetIndex = min(tabCount - 1, max(0, Int(value.location.x / slotWidth)))
+                            }
+
                             let targetTab = tabs[targetIndex]
-                            if targetTab != selectedTab {
+                            let currentDisplayed = scrubbingTab ?? selectedTab
+                            if targetTab != currentDisplayed {
                                 container.haptics.selectionChanged()
                             }
+
                             withAnimation(
                                 AppMotion.spring(
                                     reduceMotion: reduceMotion,
@@ -199,8 +252,13 @@ struct MainTabView: View {
                                 )
                             ) {
                                 selectedTab = targetTab
-                                dragX = nil
+                                dragCenterX = nil
+                                dragAnchorX = nil
+                                scrubbingTab = nil
+                                dragStartShowsAddOrb = nil
                                 isScrubbingTabs = false
+                                lastDragX = nil
+                                lensSpeed = 0
                             }
                         }
                 )
@@ -209,36 +267,40 @@ struct MainTabView: View {
             .padding(4)
             .liquidGlassCapsule(colorScheme: colorScheme)
 
-            if selectedTab == .habits {
+            if showsAddOrb {
                 addHabitOrbButton(surface: surface)
                     .transition(
-                        AppMotion.shouldAnimate(reduceMotion: reduceMotion)
+                        shouldAnimate
                             ? .scale(scale: 0.85).combined(with: .opacity)
                             : .opacity
                     )
             }
         }
-        .animation(AppMotion.snappy(reduceMotion: reduceMotion, duration: 0.22), value: selectedTab)
+        .animation(AppMotion.snappy(reduceMotion: reduceMotion, duration: 0.22), value: showsAddOrb)
     }
 
-    private func tabSlotLabel(for tab: AppTab, surface: AppSurfacePalette) -> some View {
+    private func tabSlotLabel(
+        for tab: AppTab,
+        isHighlighted: Bool,
+        surface: AppSurfacePalette
+    ) -> some View {
         let isSelected = selectedTab == tab
 
         return VStack(spacing: 3) {
-            Image(systemName: isSelected ? tab.selectedSystemImage : tab.systemImage)
+            Image(systemName: isHighlighted ? tab.selectedSystemImage : tab.systemImage)
                 .font(.system(size: 16, weight: .semibold))
-                .scaleEffect(isSelected ? 1.06 : 1.0)
+                .scaleEffect(isHighlighted ? 1.06 : 1.0)
 
             Text(tab.title)
-                .font(.system(size: 10, weight: isSelected ? .bold : .semibold, design: .rounded))
+                .font(.system(size: 10, weight: isHighlighted ? .bold : .semibold, design: .rounded))
                 .lineLimit(1)
                 .minimumScaleFactor(0.78)
         }
-        .foregroundStyle(isSelected ? surface.warmAccent : surface.secondaryText)
+        .foregroundStyle(isHighlighted ? surface.warmAccent : surface.secondaryText)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .padding(.horizontal, 4)
         .contentShape(Rectangle())
-        .animation(AppMotion.fastFade(reduceMotion: reduceMotion), value: isSelected)
+        .animation(AppMotion.fastFade(reduceMotion: reduceMotion), value: isHighlighted)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(tab.title)
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
@@ -258,8 +320,13 @@ struct MainTabView: View {
             )
         ) {
             selectedTab = tab
-            dragX = nil
+            dragCenterX = nil
+            dragAnchorX = nil
+            scrubbingTab = nil
+            dragStartShowsAddOrb = nil
             isScrubbingTabs = false
+            lastDragX = nil
+            lensSpeed = 0
         }
     }
 

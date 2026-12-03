@@ -27,9 +27,9 @@ struct HabitsListView: View {
     @State private var ownedRouter: AppRouter
     @State private var isReordering = false
     @State private var draggedHabitID: UUID?
+    @State private var swipedHabitID: UUID?
     @State private var localSheet: LocalSheet?
     @State private var pendingJoinCode: String?
-    @Namespace private var filterNamespace
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -141,16 +141,33 @@ struct HabitsListView: View {
         }
         .onDisappear {
             draggedHabitID = nil
+            swipedHabitID = nil
             viewModel.persistManualOrder()
         }
         .onChange(of: container.dataRevision) { _, _ in
             viewModel.syncIfNeeded()
+        }
+        .onChange(of: draggedHabitID) { _, newValue in
+            if newValue != nil && swipedHabitID != nil {
+                swipedHabitID = nil
+            }
+        }
+        .onChange(of: isReordering) { _, reordering in
+            if reordering && swipedHabitID != nil {
+                swipedHabitID = nil
+            }
+        }
+        .onChange(of: viewModel.filter) { _, _ in
+            if swipedHabitID != nil {
+                swipedHabitID = nil
+            }
         }
         .onChange(of: scenePhase) { _, newPhase in
             if newPhase == .active {
                 viewModel.syncIfNeeded()
             } else {
                 draggedHabitID = nil
+                swipedHabitID = nil
                 viewModel.persistManualOrder()
             }
         }
@@ -226,22 +243,23 @@ struct HabitsListView: View {
                     .font(.system(.subheadline, design: .rounded, weight: .medium))
                     .foregroundStyle(surface.secondaryText)
                     .monospacedDigit()
+                    .conditionalNumericTransition(reduceMotion: reduceMotion)
             }
 
             Spacer(minLength: 8)
 
-            HStack(spacing: 8) {
+            HStack(spacing: 10) {
                 Button {
                     withAnimation(.snappy(duration: 0.25)) {
                         viewModel.toggleSearch()
                     }
                 } label: {
                     Image(systemName: "magnifyingglass")
-                        .font(.system(size: 15, weight: .semibold))
+                        .font(.system(size: 17, weight: .semibold))
                         .foregroundStyle(
                             viewModel.isSearchVisible ? surface.warmAccent : surface.primaryText
                         )
-                        .frame(width: 40, height: 40)
+                        .frame(width: 44, height: 44)
                         .liquidGlassCircle(colorScheme: colorScheme)
                         .contentShape(Circle())
                 }
@@ -282,9 +300,9 @@ struct HabitsListView: View {
                 } label: {
                     let isSortActive = viewModel.sortOrder != .manual || isReordering
                     Image(systemName: "arrow.up.arrow.down")
-                        .font(.system(size: 15, weight: .semibold))
+                        .font(.system(size: 17, weight: .semibold))
                         .foregroundStyle(isSortActive ? surface.warmAccent : surface.primaryText)
-                        .frame(width: 40, height: 40)
+                        .frame(width: 44, height: 44)
                         .liquidGlassCircle(colorScheme: colorScheme)
                         .contentShape(Circle())
                 }
@@ -295,9 +313,9 @@ struct HabitsListView: View {
                         openCreateOrPaywall()
                     } label: {
                         Image(systemName: "plus")
-                            .font(.system(size: 16, weight: .bold))
+                            .font(.system(size: 18, weight: .bold))
                             .foregroundStyle(.white)
-                            .frame(width: 40, height: 40)
+                            .frame(width: 44, height: 44)
                             .background(
                                 Circle()
                                     .fill(surface.warmAccent.opacity(0.92))
@@ -386,47 +404,18 @@ struct HabitsListView: View {
 
     private var filterAndStatusRow: some View {
         HStack(spacing: 8) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 4) {
-                    ForEach(HabitFilter.allCases) { filterOption in
-                        let isSelected = viewModel.filter == filterOption
-                        Button {
-                            guard viewModel.filter != filterOption else { return }
-                            container.haptics.selectionChanged()
-                            withAnimation(
-                                AppMotion.spring(
-                                    reduceMotion: reduceMotion,
-                                    response: 0.30,
-                                    dampingFraction: 0.80
-                                )
-                            ) {
-                                viewModel.filter = filterOption
-                            }
-                        } label: {
-                            Text(filterOption.title)
-                                .font(.system(.footnote, design: .rounded, weight: isSelected ? .bold : .semibold))
-                                .foregroundStyle(isSelected ? surface.warmAccent : surface.secondaryText)
-                                .padding(.horizontal, 14)
-                                .padding(.vertical, 8)
-                                .background {
-                                    if isSelected {
-                                        LiquidGlassSelectionLens(
-                                            colorScheme: colorScheme,
-                                            tint: surface.warmAccent
-                                        )
-                                        .matchedGeometryEffect(id: "activeFilter", in: filterNamespace)
-                                    }
-                                }
-                                .contentShape(Capsule())
-                        }
-                        .buttonStyle(.plain)
-                    }
+            LiquidGlassSegmentedControl(
+                options: HabitFilter.allCases,
+                selected: viewModel.filter,
+                titleForOption: \.title,
+                colorScheme: colorScheme,
+                controlHeight: 34,
+                accessibilityLabelText: "Фильтр привычек",
+                onHapticTick: { container.haptics.selectionChanged() },
+                onSelect: { filterOption in
+                    viewModel.filter = filterOption
                 }
-                .padding(4)
-                .liquidGlassCapsule(colorScheme: colorScheme)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 6)
-            }
+            )
 
             if isReordering {
                 Button {
@@ -439,7 +428,7 @@ struct HabitsListView: View {
                         .font(.system(.footnote, design: .rounded, weight: .semibold))
                         .foregroundStyle(surface.warmAccent)
                         .padding(.horizontal, 12)
-                        .padding(.vertical, 8)
+                        .frame(height: 42)
                         .background(
                             Capsule()
                                 .fill(surface.warmAccent.opacity(colorScheme == .dark ? 0.20 : 0.12))
@@ -447,9 +436,10 @@ struct HabitsListView: View {
                         .liquidGlassCapsule(colorScheme: colorScheme)
                 }
                 .buttonStyle(LiquidGlassPressButtonStyle())
-                .padding(.trailing, 16)
+                .fixedSize(horizontal: true, vertical: false)
             }
         }
+        .padding(.horizontal, 16)
     }
 
     // MARK: - Content & Empty States
@@ -479,27 +469,44 @@ struct HabitsListView: View {
                 .padding(.horizontal, 16)
         } else {
             ForEach(Array(visibleCards.enumerated()), id: \.element.id) { index, card in
+                let cardPalette = card.palette(for: colorScheme)
+
                 HStack(spacing: 10) {
-                    habitRow(for: card)
-                        .contentShape(.contextMenuPreview, cardShape)
-                        .contentShape(.dragPreview, cardShape)
-                        .contextMenu {
-                            cardContextMenu(for: card)
+                    SwipeToArchiveRow(
+                        isEnabled: !isReordering && draggedHabitID == nil,
+                        isOpen: swipeOpenBinding(for: card.id),
+                        cornerRadius: cardCornerRadius,
+                        accentColor: cardPalette.accent,
+                        onFullSwipeThresholdCrossed: { armed in
+                            container.haptics.impactRigid(intensity: armed ? 0.85 : 0.45)
+                        },
+                        onArchive: {
+                            Task {
+                                await viewModel.archiveHabit(habitID: card.id)
+                            }
                         }
-                        .modifier(
-                            HabitCardReorderModifier(
-                                isEnabled: viewModel.canReorderManually,
-                                habitID: card.id,
-                                draggedHabitID: $draggedHabitID,
-                                reduceMotion: reduceMotion,
-                                onReorder: { sourceID, destinationID in
-                                    viewModel.reorderInMemory(sourceID: sourceID, destinationID: destinationID)
-                                },
-                                onFinishDrag: {
-                                    viewModel.persistManualOrder()
-                                }
+                    ) {
+                        habitRow(for: card)
+                            .contentShape(.contextMenuPreview, cardShape)
+                            .contentShape(.dragPreview, cardShape)
+                            .contextMenu {
+                                cardContextMenu(for: card)
+                            }
+                            .modifier(
+                                HabitCardReorderModifier(
+                                    isEnabled: viewModel.canReorderManually,
+                                    habitID: card.id,
+                                    draggedHabitID: $draggedHabitID,
+                                    reduceMotion: reduceMotion,
+                                    onReorder: { sourceID, destinationID in
+                                        viewModel.reorderInMemory(sourceID: sourceID, destinationID: destinationID)
+                                    },
+                                    onFinishDrag: {
+                                        viewModel.persistManualOrder()
+                                    }
+                                )
                             )
-                        )
+                    }
 
                     if isReordering && viewModel.canReorderManually {
                         reorderControlsCapsule(
@@ -514,6 +521,19 @@ struct HabitsListView: View {
                 .padding(.horizontal, 16)
             }
         }
+    }
+
+    private func swipeOpenBinding(for habitID: UUID) -> Binding<Bool> {
+        Binding(
+            get: { swipedHabitID == habitID },
+            set: { isOpen in
+                if isOpen {
+                    swipedHabitID = habitID
+                } else if swipedHabitID == habitID {
+                    swipedHabitID = nil
+                }
+            }
+        )
     }
 
     private func reorderControlsCapsule(
@@ -567,15 +587,19 @@ struct HabitsListView: View {
             HabitCardView(
                 card: card,
                 onSelectCard: {
+                    swipedHabitID = nil
                     activeRouter.openDetail(habitID: card.habit.id)
                 },
                 onTapDay: { dayKey in
+                    swipedHabitID = nil
                     viewModel.tapDay(habitID: card.habit.id, dayKey: dayKey)
                 },
                 onAdjustTodayCounter: { delta in
+                    swipedHabitID = nil
                     viewModel.adjustTodayCounter(habitID: card.habit.id, delta: delta)
                 },
                 onTapCounterValue: {
+                    swipedHabitID = nil
                     localSheet = .counterInput(card)
                 }
             )
@@ -584,15 +608,19 @@ struct HabitsListView: View {
             CompactHabitRowView(
                 card: card,
                 onSelectCard: {
+                    swipedHabitID = nil
                     activeRouter.openDetail(habitID: card.habit.id)
                 },
                 onTapToday: {
+                    swipedHabitID = nil
                     viewModel.tapDay(habitID: card.habit.id, dayKey: container.todayDayKey)
                 },
                 onAdjustTodayCounter: { delta in
+                    swipedHabitID = nil
                     viewModel.adjustTodayCounter(habitID: card.habit.id, delta: delta)
                 },
                 onTapCounterValue: {
+                    swipedHabitID = nil
                     localSheet = .counterInput(card)
                 }
             )

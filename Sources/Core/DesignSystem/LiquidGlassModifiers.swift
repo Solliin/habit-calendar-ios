@@ -211,18 +211,30 @@ struct LiquidGlassSelectionLens: View {
     let colorScheme: ColorScheme
     var tint: Color? = nil
     var isLifted: Bool = false
+    var specularShift: CGFloat = 0
 
     var body: some View {
         let surface = AppSurfacePalette.resolve(colorScheme: colorScheme)
+        let clampedShift = min(1.0, max(-1.0, specularShift))
         let topRimOpacity = isLifted
-            ? (colorScheme == .dark ? 0.46 : 0.96)
-            : (colorScheme == .dark ? 0.28 : 0.90)
+            ? (colorScheme == .dark ? 0.50 : 0.98)
+            : (colorScheme == .dark ? 0.30 : 0.92)
         let bottomRimOpacity = isLifted
-            ? (colorScheme == .dark ? 0.20 : 0.45)
-            : (colorScheme == .dark ? 0.10 : 0.24)
+            ? (colorScheme == .dark ? 0.22 : 0.48)
+            : (colorScheme == .dark ? 0.12 : 0.26)
         let baseFill: Color = colorScheme == .dark
-            ? Color.white.opacity(isLifted ? 0.16 : 0.11)
-            : Color.white.opacity(isLifted ? 0.86 : 0.72)
+            ? Color.white.opacity(isLifted ? 0.18 : 0.12)
+            : Color.white.opacity(isLifted ? 0.88 : 0.74)
+
+        let highlightGlint = RadialGradient(
+            colors: [
+                Color.white.opacity(colorScheme == .dark ? (isLifted ? 0.24 : 0.12) : (isLifted ? 0.65 : 0.42)),
+                Color.clear
+            ],
+            center: UnitPoint(x: 0.5 + clampedShift * 0.28, y: 0.15),
+            startRadius: 2,
+            endRadius: 56
+        )
 
         let specularRim = LinearGradient(
             colors: [
@@ -230,8 +242,8 @@ struct LiquidGlassSelectionLens: View {
                 surface.glassBorder,
                 Color.white.opacity(bottomRimOpacity)
             ],
-            startPoint: .top,
-            endPoint: .bottom
+            startPoint: UnitPoint(x: 0.5 + clampedShift * 0.22, y: 0.0),
+            endPoint: UnitPoint(x: 0.5 - clampedShift * 0.14, y: 1.0)
         )
 
         Capsule()
@@ -239,22 +251,26 @@ struct LiquidGlassSelectionLens: View {
             .overlay {
                 if let tint {
                     Capsule()
-                        .fill(tint.opacity(colorScheme == .dark ? (isLifted ? 0.24 : 0.18) : (isLifted ? 0.18 : 0.13)))
+                        .fill(tint.opacity(colorScheme == .dark ? (isLifted ? 0.26 : 0.18) : (isLifted ? 0.20 : 0.13)))
                 }
             }
             .overlay(
                 Capsule()
-                    .strokeBorder(specularRim, lineWidth: isLifted ? 1.25 : 1.0)
+                    .fill(highlightGlint)
+            )
+            .overlay(
+                Capsule()
+                    .strokeBorder(specularRim, lineWidth: isLifted ? 1.35 : 1.0)
             )
             .shadow(
                 color: Color.black.opacity(
                     colorScheme == .dark
-                        ? (isLifted ? 0.42 : 0.26)
-                        : (isLifted ? 0.14 : 0.08)
+                        ? (isLifted ? 0.44 : 0.26)
+                        : (isLifted ? 0.16 : 0.08)
                 ),
-                radius: isLifted ? 12 : 7,
-                x: 0,
-                y: isLifted ? 5 : 2
+                radius: isLifted ? 14 : 7,
+                x: clampedShift * (isLifted ? -2.0 : 0.0),
+                y: isLifted ? 6 : 2
             )
     }
 }
@@ -279,17 +295,91 @@ struct LiquidGlassPressButtonStyle: ButtonStyle {
     }
 }
 
-/// Плавный сегментированный переключатель со скользящей стеклянной линзой.
+/// Упругий отклик нажатия на кружки календарных дней.
+struct DayCirclePressButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        DayCirclePressBody(configuration: configuration)
+    }
+
+    private struct DayCirclePressBody: View {
+        let configuration: ButtonStyleConfiguration
+        @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+        var body: some View {
+            let shouldScale = AppMotion.shouldAnimate(reduceMotion: reduceMotion)
+            configuration.label
+                .scaleEffect(shouldScale && configuration.isPressed ? 0.88 : 1.0)
+                .animation(AppMotion.snappy(reduceMotion: reduceMotion, duration: 0.14), value: configuration.isPressed)
+        }
+    }
+}
+
+/// Мягкое проседание карточки привычки при нажатии на шапку или сводку.
+struct SubtleCardPressButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        SubtleCardPressBody(configuration: configuration)
+    }
+
+    private struct SubtleCardPressBody: View {
+        let configuration: ButtonStyleConfiguration
+        @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+        var body: some View {
+            let shouldScale = AppMotion.shouldAnimate(reduceMotion: reduceMotion)
+            configuration.label
+                .scaleEffect(shouldScale && configuration.isPressed ? 0.982 : 1.0)
+                .opacity(configuration.isPressed ? 0.88 : 1.0)
+                .animation(AppMotion.snappy(reduceMotion: reduceMotion, duration: 0.14), value: configuration.isPressed)
+        }
+    }
+}
+
+/// Тактильное сжатие для компактных степперов счётчика (`−` / `+`).
+struct CompactControlPressButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        CompactControlPressBody(configuration: configuration)
+    }
+
+    private struct CompactControlPressBody: View {
+        let configuration: ButtonStyleConfiguration
+        @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+        var body: some View {
+            let shouldScale = AppMotion.shouldAnimate(reduceMotion: reduceMotion)
+            configuration.label
+                .scaleEffect(shouldScale && configuration.isPressed ? 0.88 : 1.0)
+                .opacity(configuration.isPressed ? 0.72 : 1.0)
+                .animation(AppMotion.snappy(reduceMotion: reduceMotion, duration: 0.12), value: configuration.isPressed)
+        }
+    }
+}
+
+/// Плавный интерактивный сегментированный переключатель со скользящей стеклянной линзой (тап + перетаскивание).
 @MainActor
 struct LiquidGlassSegmentedControl<Option: Identifiable & Hashable>: View {
+    private enum DragAxisLock {
+        case none
+        case horizontal
+        case vertical
+    }
+
     let options: [Option]
     let selected: Option
     let titleForOption: KeyPath<Option, String>
     let colorScheme: ColorScheme
+    let accentTint: Color?
+    let controlHeight: CGFloat
     let accessibilityLabelText: String?
+    let onHapticTick: (() -> Void)?
     let onSelect: (Option) -> Void
 
-    @Namespace private var selectionNamespace
+    @State private var dragCenterX: CGFloat?
+    @State private var dragAnchorX: CGFloat?
+    @State private var scrubbingOption: Option?
+    @State private var isScrubbing = false
+    @State private var axisLock: DragAxisLock = .none
+    @State private var lastDragX: CGFloat?
+    @State private var lensSpeed: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(
@@ -297,51 +387,185 @@ struct LiquidGlassSegmentedControl<Option: Identifiable & Hashable>: View {
         selected: Option,
         titleForOption: KeyPath<Option, String>,
         colorScheme: ColorScheme,
+        accentTint: Color? = nil,
+        controlHeight: CGFloat = 34,
         accessibilityLabelText: String? = nil,
+        onHapticTick: (() -> Void)? = nil,
         onSelect: @escaping (Option) -> Void
     ) {
         self.options = options
         self.selected = selected
         self.titleForOption = titleForOption
         self.colorScheme = colorScheme
+        self.accentTint = accentTint
+        self.controlHeight = controlHeight
         self.accessibilityLabelText = accessibilityLabelText
+        self.onHapticTick = onHapticTick
         self.onSelect = onSelect
     }
 
     var body: some View {
         let surface = AppSurfacePalette.resolve(colorScheme: colorScheme)
+        let resolvedTint = accentTint ?? surface.warmAccent
+        let count = max(1, options.count)
+        let selectedIndex = options.firstIndex(of: selected) ?? 0
+        let displayedOption = scrubbingOption ?? selected
+        let shouldAnimate = AppMotion.shouldAnimate(reduceMotion: reduceMotion)
 
-        let control = HStack(spacing: 4) {
-            ForEach(options) { option in
-                let isSelected = selected == option
+        let control = GeometryReader { proxy in
+            let slotWidth = max(1, proxy.size.width / CGFloat(count))
+            let restingCenterX = (CGFloat(selectedIndex) + 0.5) * slotWidth
+            let minCenterX = slotWidth * 0.5
+            let maxCenterX = max(minCenterX, proxy.size.width - slotWidth * 0.5)
+            let clampedCenterX = min(max(dragCenterX ?? restingCenterX, minCenterX), maxCenterX)
+            let normalizedShift = (clampedCenterX / max(1, proxy.size.width)) * 2 - 1
+            let scaleX: CGFloat = (shouldAnimate && isScrubbing) ? (1.03 + 0.05 * lensSpeed) : 1.0
+            let scaleY: CGFloat = (shouldAnimate && isScrubbing) ? (1.04 - 0.03 * lensSpeed) : 1.0
 
-                Button {
-                    guard selected != option else { return }
-                    withAnimation(AppMotion.spring(reduceMotion: reduceMotion, response: 0.32, dampingFraction: 0.80)) {
-                        onSelect(option)
+            ZStack(alignment: .leading) {
+                LiquidGlassSelectionLens(
+                    colorScheme: colorScheme,
+                    tint: resolvedTint,
+                    isLifted: isScrubbing,
+                    specularShift: normalizedShift
+                )
+                .frame(width: slotWidth, height: proxy.size.height)
+                .scaleEffect(x: scaleX, y: scaleY)
+                .position(x: clampedCenterX, y: proxy.size.height * 0.5)
+                .animation(
+                    AppMotion.snappy(reduceMotion: reduceMotion, duration: 0.16),
+                    value: isScrubbing
+                )
+
+                HStack(spacing: 0) {
+                    ForEach(options) { option in
+                        let isHighlighted = displayedOption == option
+                        Button {
+                            guard !isScrubbing, selected != option else { return }
+                            onHapticTick?()
+                            withAnimation(AppMotion.spring(reduceMotion: reduceMotion, response: 0.32, dampingFraction: 0.78)) {
+                                onSelect(option)
+                            }
+                        } label: {
+                            Text(option[keyPath: titleForOption])
+                                .font(.system(.caption, design: .rounded, weight: isHighlighted ? .bold : .medium))
+                                .foregroundStyle(isHighlighted ? resolvedTint : surface.secondaryText)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.75)
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                .padding(.horizontal, 6)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .animation(AppMotion.fastFade(reduceMotion: reduceMotion), value: isHighlighted)
+                        .accessibilityAddTraits(selected == option ? .isSelected : [])
                     }
-                } label: {
-                    Text(option[keyPath: titleForOption])
-                        .font(.system(.caption, design: .rounded, weight: isSelected ? .bold : .medium))
-                        .foregroundStyle(isSelected ? surface.warmAccent : surface.secondaryText)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                        .frame(maxWidth: .infinity, minHeight: 34)
-                        .background {
-                            if isSelected {
-                                LiquidGlassSelectionLens(
-                                    colorScheme: colorScheme,
-                                    tint: surface.warmAccent
-                                )
-                                .matchedGeometryEffect(id: "selection", in: selectionNamespace)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            .contentShape(Capsule())
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 10, coordinateSpace: .local)
+                    .onChanged { value in
+                        guard !options.isEmpty else { return }
+                        let dx = value.translation.width
+                        let dy = value.translation.height
+
+                        if axisLock == .none {
+                            if abs(dy) > abs(dx) * 1.15 {
+                                axisLock = .vertical
+                                return
+                            }
+                            if abs(dx) > abs(dy) * 1.25 {
+                                axisLock = .horizontal
+                            } else {
+                                return
                             }
                         }
-                        .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(isSelected ? .isSelected : [])
-            }
+
+                        guard axisLock == .horizontal else { return }
+
+                        let startIndex = min(count - 1, max(0, Int(value.startLocation.x / slotWidth)))
+                        let startedOnSelected = startIndex == selectedIndex
+
+                        if !isScrubbing {
+                            isScrubbing = true
+                            scrubbingOption = selected
+                            let initialCenter = startedOnSelected ? restingCenterX : value.startLocation.x
+                            dragAnchorX = initialCenter
+                            lastDragX = initialCenter
+                        }
+
+                        let rawCenter: CGFloat = startedOnSelected
+                            ? ((dragAnchorX ?? restingCenterX) + dx)
+                            : value.location.x
+                        let clampedCenter = min(max(rawCenter, minCenterX), maxCenterX)
+
+                        let delta = abs(clampedCenter - (lastDragX ?? clampedCenter))
+                        let instantSpeed = min(1.0, delta / 14.0)
+                        lensSpeed = lensSpeed * 0.6 + instantSpeed * 0.4
+                        lastDragX = clampedCenter
+
+                        if startedOnSelected || dragCenterX != nil {
+                            dragCenterX = clampedCenter
+                        } else {
+                            withAnimation(AppMotion.snappy(reduceMotion: reduceMotion, duration: 0.12)) {
+                                dragCenterX = clampedCenter
+                            }
+                        }
+
+                        let currentDisplayed = scrubbingOption ?? selected
+                        let currentIndex = options.firstIndex(of: currentDisplayed) ?? selectedIndex
+                        let deadband = slotWidth * 0.10
+                        var nextIndex = currentIndex
+
+                        if clampedCenter > CGFloat(currentIndex + 1) * slotWidth + deadband {
+                            nextIndex = min(count - 1, Int(clampedCenter / slotWidth))
+                        } else if clampedCenter < CGFloat(currentIndex) * slotWidth - deadband {
+                            nextIndex = max(0, min(count - 1, Int(clampedCenter / slotWidth)))
+                        }
+
+                        if nextIndex != currentIndex {
+                            scrubbingOption = options[nextIndex]
+                            onHapticTick?()
+                        }
+                    }
+                    .onEnded { _ in
+                        let wasHorizontal = axisLock == .horizontal
+                        axisLock = .none
+                        guard !options.isEmpty, wasHorizontal else {
+                            isScrubbing = false
+                            dragCenterX = nil
+                            dragAnchorX = nil
+                            scrubbingOption = nil
+                            lastDragX = nil
+                            lensSpeed = 0
+                            return
+                        }
+
+                        let clampedCenter = min(max(dragCenterX ?? restingCenterX, minCenterX), maxCenterX)
+                        let targetIndex = min(count - 1, max(0, Int(clampedCenter / slotWidth)))
+                        let targetOption = options[targetIndex]
+                        let currentDisplayed = scrubbingOption ?? selected
+                        if targetOption != currentDisplayed {
+                            onHapticTick?()
+                        }
+
+                        withAnimation(AppMotion.spring(reduceMotion: reduceMotion, response: 0.32, dampingFraction: 0.78)) {
+                            if targetOption != selected {
+                                onSelect(targetOption)
+                            }
+                            dragCenterX = nil
+                            dragAnchorX = nil
+                            scrubbingOption = nil
+                            isScrubbing = false
+                            lastDragX = nil
+                            lensSpeed = 0
+                        }
+                    }
+            )
         }
+        .frame(height: controlHeight)
         .padding(4)
         .liquidGlassCapsule(colorScheme: colorScheme)
 

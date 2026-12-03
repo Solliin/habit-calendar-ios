@@ -68,10 +68,11 @@ struct PaywallView: View {
                 dismiss()
             } label: {
                 Image(systemName: "xmark")
-                    .font(.system(size: 14, weight: .bold))
+                    .font(.system(size: 15, weight: .bold))
                     .foregroundStyle(surface.primaryText)
-                    .frame(width: 36, height: 36)
+                    .frame(width: 40, height: 40)
                     .liquidGlassCircle(colorScheme: colorScheme)
+                    .contentShape(Circle())
             }
             .buttonStyle(LiquidGlassPressButtonStyle())
             .accessibilityLabel("Закрыть")

@@ -102,6 +102,7 @@ struct HabitCardPresentation: Identifiable, Hashable, Sendable {
 @MainActor
 final class HabitsListViewModel {
     private static let maxCounterValue = 9999
+    private static let streakMilestones: Set<Int> = [7, 14, 21, 30, 50, 100, 365]
 
     let container: AppContainer
 
@@ -256,6 +257,7 @@ final class HabitsListViewModel {
 
         errorMessage = nil
         do {
+            let wasPerfectDay = isPerfectDayNow
             let currentValue = try entryValue(
                 habitID: habitID,
                 dayKey: dayKey,
@@ -270,31 +272,40 @@ final class HabitsListViewModel {
                 try container.repository.upsertEntry(habitID: habitID, dayKey: dayKey, value: nextValue)
                 if nextValue > 0 {
                     undoAction = nil
-                    container.haptics.notifySuccess()
                 } else {
                     undoAction = HabitUndoAction(
                         message: "Отметка снята",
                         kind: .entryValue(habitID: habitID, dayKey: dayKey, previousValue: currentValue)
                     )
-                    container.haptics.impactLight()
                 }
 
-            case .counter(let target, _):
-                let safeTarget = max(1, target)
+            case .counter:
                 nextValue = min(Self.maxCounterValue, currentValue + 1)
                 guard nextValue != currentValue else { return }
 
                 try container.repository.upsertEntry(habitID: habitID, dayKey: dayKey, value: nextValue)
                 undoAction = nil
-                if currentValue < safeTarget && nextValue >= safeTarget {
-                    container.haptics.notifySuccess()
-                } else {
-                    container.haptics.impactLight()
-                }
             }
 
             container.notifyDataChanged()
             reloadSingleHabit(habitID: habitID)
+
+            switch card.habit.goalType {
+            case .binary:
+                if nextValue > 0 {
+                    triggerCompletionHaptic(habitID: habitID, wasPerfectDay: wasPerfectDay)
+                } else {
+                    container.haptics.impactSoft(intensity: 0.55)
+                }
+            case .counter(let target, _):
+                let safeTarget = max(1, target)
+                if currentValue < safeTarget && nextValue >= safeTarget {
+                    triggerCompletionHaptic(habitID: habitID, wasPerfectDay: wasPerfectDay)
+                } else {
+                    container.haptics.impactCounterStep(progress: Double(nextValue) / Double(safeTarget))
+                }
+            }
+
             syncSocialCheckInIfToday(habitID: habitID, dayKey: dayKey)
         } catch {
             errorMessage = error.localizedDescription
@@ -311,6 +322,7 @@ final class HabitsListViewModel {
         let today = container.todayDayKey
         errorMessage = nil
         do {
+            let wasPerfectDay = isPerfectDayNow
             let currentValue = try entryValue(
                 habitID: habitID,
                 dayKey: today,
@@ -326,16 +338,20 @@ final class HabitsListViewModel {
                 value: nextValue
             )
 
+            container.notifyDataChanged()
+            reloadSingleHabit(habitID: habitID)
+
             let wasCompleted = card.habit.goalType.isCompleted(value: currentValue)
             let isNowCompleted = card.habit.goalType.isCompleted(value: nextValue)
             if !wasCompleted && isNowCompleted {
-                container.haptics.notifySuccess()
+                triggerCompletionHaptic(habitID: habitID, wasPerfectDay: wasPerfectDay)
+            } else if delta < 0 {
+                container.haptics.impactSoft(intensity: 0.50)
             } else {
-                container.haptics.impactLight()
+                let target = max(1, card.habit.goalType.targetValue)
+                container.haptics.impactCounterStep(progress: Double(nextValue) / Double(target))
             }
 
-            container.notifyDataChanged()
-            reloadSingleHabit(habitID: habitID)
             syncSocialCheckInIfToday(habitID: habitID, dayKey: today)
         } catch {
             errorMessage = error.localizedDescription
@@ -353,6 +369,7 @@ final class HabitsListViewModel {
         let clampedValue = min(Self.maxCounterValue, max(0, value))
         errorMessage = nil
         do {
+            let wasPerfectDay = isPerfectDayNow
             let currentValue = try entryValue(
                 habitID: habitID,
                 dayKey: dayKey,
@@ -376,16 +393,20 @@ final class HabitsListViewModel {
                 undoAction = nil
             }
 
+            container.notifyDataChanged()
+            reloadSingleHabit(habitID: habitID)
+
             let wasCompleted = card.habit.goalType.isCompleted(value: currentValue)
             let isNowCompleted = card.habit.goalType.isCompleted(value: clampedValue)
             if !wasCompleted && isNowCompleted {
-                container.haptics.notifySuccess()
+                triggerCompletionHaptic(habitID: habitID, wasPerfectDay: wasPerfectDay)
+            } else if clampedValue < currentValue {
+                container.haptics.impactSoft(intensity: 0.50)
             } else {
-                container.haptics.impactLight()
+                let target = max(1, card.habit.goalType.targetValue)
+                container.haptics.impactCounterStep(progress: Double(clampedValue) / Double(target))
             }
 
-            container.notifyDataChanged()
-            reloadSingleHabit(habitID: habitID)
             syncSocialCheckInIfToday(habitID: habitID, dayKey: dayKey)
         } catch {
             errorMessage = error.localizedDescription
@@ -399,6 +420,7 @@ final class HabitsListViewModel {
         let today = container.todayDayKey
         errorMessage = nil
         do {
+            let wasPerfectDay = isPerfectDayNow
             let currentValue = try entryValue(
                 habitID: habitID,
                 dayKey: today,
@@ -421,9 +443,9 @@ final class HabitsListViewModel {
                 value: targetValue
             )
             undoAction = nil
-            container.haptics.notifySuccess()
             container.notifyDataChanged()
             reloadSingleHabit(habitID: habitID)
+            triggerCompletionHaptic(habitID: habitID, wasPerfectDay: wasPerfectDay)
             syncSocialCheckInIfToday(habitID: habitID, dayKey: today)
         } catch {
             errorMessage = error.localizedDescription
@@ -454,7 +476,7 @@ final class HabitsListViewModel {
                 message: "Отметка за сегодня сброшена",
                 kind: .entryValue(habitID: habitID, dayKey: today, previousValue: currentValue)
             )
-            container.haptics.impactLight()
+            container.haptics.impactSoft(intensity: 0.55)
             container.notifyDataChanged()
             reloadSingleHabit(habitID: habitID)
             syncSocialCheckInIfToday(habitID: habitID, dayKey: today)
@@ -635,6 +657,7 @@ final class HabitsListViewModel {
             try container.repository.saveHabits(updatedHabits)
             container.notifyDataChanged()
             lastLoadedRevision = container.dataRevision
+            container.haptics.impactRigid(intensity: 0.70)
         } catch {
             errorMessage = error.localizedDescription
             load()
@@ -704,6 +727,20 @@ final class HabitsListViewModel {
     }
 
     // MARK: - Helpers
+
+    private var isPerfectDayNow: Bool {
+        todayScheduledCount > 0 && todayCompletedCount == todayScheduledCount
+    }
+
+    private func triggerCompletionHaptic(habitID: UUID, wasPerfectDay: Bool) {
+        let achievedPerfectDay = !wasPerfectDay && isPerfectDayNow
+        let updatedStreak = cards.first(where: { $0.id == habitID })?.streakSummary.comparableDays ?? 0
+        if achievedPerfectDay || Self.streakMilestones.contains(updatedStreak) {
+            container.haptics.notifyMilestone()
+        } else {
+            container.haptics.notifySuccess()
+        }
+    }
 
     private func reloadSingleHabit(habitID: UUID) {
         let today = container.todayDayKey

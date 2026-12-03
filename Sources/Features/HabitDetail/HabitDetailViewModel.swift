@@ -14,6 +14,7 @@ enum MonthNavigationDirection: Equatable, Sendable {
 final class HabitDetailViewModel {
     private static let maxCounterValue = 9999
     private static let monthSwipeThreshold: CGFloat = 48
+    private static let streakMilestones: Set<Int> = [7, 14, 21, 30, 50, 100, 365]
 
     let habitID: UUID
     let container: AppContainer
@@ -509,14 +510,25 @@ final class HabitDetailViewModel {
 
         let wasCompleted = currentHabit.goalType.isCompleted(value: previousValue)
         let isNowCompleted = currentHabit.goalType.isCompleted(value: newValue)
-        if isNowCompleted && !wasCompleted {
-            container.haptics.notifySuccess()
-        } else {
-            container.haptics.impactLight()
-        }
 
         container.notifyDataChanged()
         load()
+
+        if isNowCompleted && !wasCompleted {
+            let streakDays = streakSummary?.comparableDays ?? 0
+            if Self.streakMilestones.contains(streakDays) {
+                container.haptics.notifyMilestone()
+            } else {
+                container.haptics.notifySuccess()
+            }
+        } else if newValue < previousValue {
+            container.haptics.impactSoft(intensity: 0.55)
+        } else if case .counter(let target, _) = currentHabit.goalType {
+            let safeTarget = max(1, target)
+            container.haptics.impactCounterStep(progress: Double(newValue) / Double(safeTarget))
+        } else {
+            container.haptics.impactLight()
+        }
 
         if dayKey == container.todayDayKey {
             try? container.socialRepository.syncLocalCheckIn(

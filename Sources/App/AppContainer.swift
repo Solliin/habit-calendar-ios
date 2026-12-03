@@ -31,6 +31,7 @@ final class AppContainer {
     private var notificationDelegate: NotificationResponseDelegate?
     private var storedAppearanceMode: AppAppearanceMode = .system
     private var storedListDensity: HabitListDensity = .cards
+    private var storedHapticsEnabled: Bool = true
 
     /// Инкрементируется при любых изменениях привычек или отметок для синхронизации экранов.
     private(set) var dataRevision: Int = 0
@@ -52,6 +53,17 @@ final class AppContainer {
             guard storedListDensity != newValue else { return }
             storedListDensity = newValue
             userDefaults.set(newValue.rawValue, forKey: HabitListDensity.storageKey)
+        }
+    }
+
+    /// Включён ли тактильный отклик в интерфейсе приложения.
+    var hapticsEnabled: Bool {
+        get { storedHapticsEnabled }
+        set {
+            guard storedHapticsEnabled != newValue else { return }
+            storedHapticsEnabled = newValue
+            userDefaults.set(newValue, forKey: UIKitHapticService.enabledStorageKey)
+            haptics.setEnabled(newValue)
         }
     }
 
@@ -117,6 +129,10 @@ final class AppContainer {
         } else {
             self.storedListDensity = .cards
         }
+
+        let resolvedHapticsEnabled = userDefaults.object(forKey: UIKitHapticService.enabledStorageKey) as? Bool ?? true
+        self.storedHapticsEnabled = resolvedHapticsEnabled
+        self.haptics.setEnabled(resolvedHapticsEnabled)
     }
 
     var todayDayKey: DayKey {

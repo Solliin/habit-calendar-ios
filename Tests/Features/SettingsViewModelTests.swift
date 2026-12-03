@@ -4,6 +4,40 @@ import XCTest
 @testable import HabitCalendar
 
 @MainActor
+private final class TrackingHapticsService: HapticsProviding {
+    private(set) var isEnabled = true
+    private(set) var lightImpactCount = 0
+    private(set) var rigidCalls: [CGFloat] = []
+    private(set) var successCount = 0
+    private(set) var milestoneCount = 0
+    private(set) var selectionCount = 0
+
+    func setEnabled(_ enabled: Bool) {
+        isEnabled = enabled
+    }
+
+    func impactLight() {
+        lightImpactCount += 1
+    }
+
+    func impactRigid(intensity: CGFloat) {
+        rigidCalls.append(intensity)
+    }
+
+    func notifySuccess() {
+        successCount += 1
+    }
+
+    func notifyMilestone() {
+        milestoneCount += 1
+    }
+
+    func selectionChanged() {
+        selectionCount += 1
+    }
+}
+
+@MainActor
 final class SettingsViewModelTests: XCTestCase {
     private struct FixedClock: ClockProviding {
         let now: Date
@@ -68,7 +102,8 @@ final class SettingsViewModelTests: XCTestCase {
         referenceDay: DayKey = DayKey(year: 2026, month: 10, day: 21),
         notificationStatus: NotificationAuthStatus = .notDetermined,
         requestAuthorizationResult: Bool = true,
-        userDefaults: UserDefaults? = nil
+        userDefaults: UserDefaults? = nil,
+        haptics: HapticsProviding = NoOpHapticService()
     ) throws -> SUT {
         let config = ModelConfiguration(isStoredInMemoryOnly: true)
         let modelContainer = try ModelContainer(
@@ -94,7 +129,7 @@ final class SettingsViewModelTests: XCTestCase {
             calendarEngine: engine,
             clock: FixedClock(now: fixedDate),
             notifications: notifications,
-            haptics: NoOpHapticService(),
+            haptics: haptics,
             userDefaults: defaults
         )
         let viewModel = SettingsViewModel(container: appContainer)
@@ -106,6 +141,49 @@ final class SettingsViewModelTests: XCTestCase {
             appContainer: appContainer,
             viewModel: viewModel
         )
+    }
+
+    func testHapticsEnabledUpdatesContainerPersistsAndTogglesService() throws {
+        let isolatedDefaults = try makeIsolatedUserDefaults()
+        let trackingHaptics = TrackingHapticsService()
+        let sut = try makeSUT(userDefaults: isolatedDefaults, haptics: trackingHaptics)
+
+        XCTAssertTrue(sut.viewModel.hapticsEnabled)
+        XCTAssertTrue(sut.appContainer.hapticsEnabled)
+        XCTAssertTrue(trackingHaptics.isEnabled)
+
+        sut.viewModel.hapticsEnabled = false
+
+        XCTAssertFalse(sut.viewModel.hapticsEnabled)
+        XCTAssertFalse(sut.appContainer.hapticsEnabled)
+        XCTAssertFalse(trackingHaptics.isEnabled)
+        XCTAssertEqual(isolatedDefaults.object(forKey: UIKitHapticService.enabledStorageKey) as? Bool, false)
+        XCTAssertTrue(trackingHaptics.rigidCalls.isEmpty)
+
+        let reloadedHaptics = TrackingHapticsService()
+        let reloadedContainer = AppContainer(
+            modelContainer: sut.modelContainer,
+            swiftDataRepository: sut.repository,
+            calendarEngine: sut.appContainer.calendarEngine,
+            clock: sut.appContainer.clock,
+            notifications: sut.notifications,
+            haptics: reloadedHaptics,
+            userDefaults: isolatedDefaults
+        )
+        let reloadedVM = SettingsViewModel(container: reloadedContainer)
+
+        XCTAssertFalse(reloadedContainer.hapticsEnabled)
+        XCTAssertFalse(reloadedVM.hapticsEnabled)
+        XCTAssertFalse(reloadedHaptics.isEnabled)
+
+        reloadedVM.hapticsEnabled = true
+
+        XCTAssertTrue(reloadedVM.hapticsEnabled)
+        XCTAssertTrue(reloadedContainer.hapticsEnabled)
+        XCTAssertTrue(reloadedHaptics.isEnabled)
+        XCTAssertEqual(isolatedDefaults.object(forKey: UIKitHapticService.enabledStorageKey) as? Bool, true)
+        XCTAssertEqual(reloadedHaptics.rigidCalls.count, 1)
+        XCTAssertEqual(try XCTUnwrap(reloadedHaptics.rigidCalls.last), 0.65, accuracy: 0.001)
     }
 
     func testLoadCountsActiveAndArchivedHabitsAndNotificationStatus() async throws {

@@ -341,12 +341,19 @@ struct HabitEditorView: View {
 
     @ViewBuilder
     private var goalSection: some View {
-        Picker("Тип цели", selection: $viewModel.goalKind) {
-            ForEach(EditorGoalKind.allCases) { kind in
-                Text(kind.title).tag(kind)
+        LiquidGlassSegmentedControl(
+            options: EditorGoalKind.allCases,
+            selected: viewModel.goalKind,
+            titleForOption: \.title,
+            colorScheme: colorScheme,
+            accentTint: palette.accent,
+            accessibilityLabelText: "Тип цели",
+            onHapticTick: { viewModel.container.haptics.selectionChanged() },
+            onSelect: { kind in
+                viewModel.goalKind = kind
             }
-        }
-        .pickerStyle(.segmented)
+        )
+        .padding(.vertical, 2)
 
         if viewModel.goalKind == .counter {
             HStack(spacing: 12) {

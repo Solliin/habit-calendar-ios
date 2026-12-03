@@ -53,9 +53,33 @@ fileprivate final class SpyHapticsService: HapticsProviding {
     private(set) var lightImpactCount = 0
     private(set) var successCount = 0
     private(set) var selectionCount = 0
+    private(set) var counterStepProgresses: [Double] = []
+    private(set) var softIntensities: [CGFloat] = []
+    private(set) var rigidIntensities: [CGFloat] = []
+    private(set) var milestoneCount = 0
 
     func impactLight() {
         lightImpactCount += 1
+    }
+
+    func impactSoft(intensity: CGFloat) {
+        softIntensities.append(intensity)
+        impactLight()
+    }
+
+    func impactRigid(intensity: CGFloat) {
+        rigidIntensities.append(intensity)
+        impactLight()
+    }
+
+    func impactCounterStep(progress: Double) {
+        counterStepProgresses.append(progress)
+        impactLight()
+    }
+
+    func notifyMilestone() {
+        milestoneCount += 1
+        notifySuccess()
     }
 
     func notifySuccess() {
@@ -101,6 +125,53 @@ final class HabitsListViewModelTests: XCTestCase {
         )
         let viewModel = HabitsListViewModel(container: container)
         return (container, viewModel, clock, notifications, referenceDay)
+    }
+
+    func testRichHapticsDispatchOnCounterMilestonePerfectDayAndReorder() throws {
+        let haptics = SpyHapticsService()
+        let (container, viewModel, _, _, today) = try makeSUT(haptics: haptics)
+        let habitA = Habit(
+            title: "A",
+            emoji: "A",
+            theme: .amber,
+            goalType: .binary,
+            schedule: .daily,
+            createdAt: today,
+            sortOrder: 0
+        )
+        let habitB = Habit(
+            title: "B",
+            emoji: "B",
+            theme: .mint,
+            goalType: .counter(target: 4, unit: "steps"),
+            schedule: .daily,
+            createdAt: today,
+            sortOrder: 1
+        )
+        try container.repository.saveHabit(habitA)
+        try container.repository.saveHabit(habitB)
+        viewModel.load()
+
+        viewModel.adjustTodayCounter(habitID: habitB.id, delta: 2)
+        XCTAssertEqual(haptics.counterStepProgresses, [0.5])
+
+        viewModel.adjustTodayCounter(habitID: habitB.id, delta: -1)
+        XCTAssertEqual(try XCTUnwrap(haptics.softIntensities.last), 0.5, accuracy: 0.001)
+
+        viewModel.completeToday(habitID: habitB.id)
+        XCTAssertEqual(haptics.milestoneCount, 0)
+        XCTAssertEqual(haptics.successCount, 1)
+
+        viewModel.tapDay(habitID: habitA.id, dayKey: today)
+        XCTAssertEqual(haptics.milestoneCount, 1)
+
+        viewModel.tapDay(habitID: habitA.id, dayKey: today)
+        XCTAssertEqual(try XCTUnwrap(haptics.softIntensities.last), 0.55, accuracy: 0.001)
+
+        XCTAssertTrue(viewModel.reorderInMemory(sourceID: habitB.id, destinationID: habitA.id))
+        viewModel.persistManualOrder()
+        XCTAssertEqual(try XCTUnwrap(haptics.rigidIntensities.last), 0.70, accuracy: 0.001)
+        XCTAssertNil(viewModel.errorMessage)
     }
 
     func testLoadBuildsPresentationsAndExcludesArchivedHabits() throws {

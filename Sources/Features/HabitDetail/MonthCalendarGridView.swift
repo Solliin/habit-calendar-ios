@@ -6,6 +6,9 @@ struct MonthCalendarGridView: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var dragOffset: CGFloat = 0
+    @State private var didFireBoundaryHaptic = false
+    @State private var boundaryNudgeX: CGFloat = 0
+    @State private var nudgeTrigger = 0
 
     let summary: HabitMonthSummary
     let palette: HabitPalette
@@ -16,10 +19,11 @@ struct MonthCalendarGridView: View {
     let onPreviousMonth: (() -> Void)?
     let onNextMonth: (() -> Void)?
     let onSwipeMonth: ((CGFloat) -> Void)?
+    let onBoundaryHit: (() -> Void)?
     let onTapDay: (DayKey) -> Void
 
     private let cellHeight: CGFloat = 44
-    private static let maxDragFeedbackOffset: CGFloat = 18
+    private static let maxDragFeedbackOffset: CGFloat = 42
 
     init(
         summary: HabitMonthSummary,
@@ -31,6 +35,7 @@ struct MonthCalendarGridView: View {
         onPreviousMonth: (() -> Void)? = nil,
         onNextMonth: (() -> Void)? = nil,
         onSwipeMonth: ((CGFloat) -> Void)? = nil,
+        onBoundaryHit: (() -> Void)? = nil,
         onTapDay: @escaping (DayKey) -> Void
     ) {
         self.summary = summary
@@ -42,6 +47,7 @@ struct MonthCalendarGridView: View {
         self.onPreviousMonth = onPreviousMonth
         self.onNextMonth = onNextMonth
         self.onSwipeMonth = onSwipeMonth
+        self.onBoundaryHit = onBoundaryHit
         self.onTapDay = onTapDay
     }
 
@@ -86,7 +92,7 @@ struct MonthCalendarGridView: View {
                     .compositingGroup()
                     .id(monthKey)
                     .transition(monthTransition)
-                    .offset(x: dragOffset)
+                    .offset(x: dragOffset + boundaryNudgeX)
             }
             .clipped()
         }
@@ -112,6 +118,14 @@ struct MonthCalendarGridView: View {
             AppMotion.snappy(reduceMotion: reduceMotion, duration: 0.20),
             value: selectedDay
         )
+        .task(id: nudgeTrigger) {
+            guard nudgeTrigger > 0 else { return }
+            try? await Task.sleep(for: .milliseconds(90))
+            guard !Task.isCancelled else { return }
+            withAnimation(AppMotion.spring(reduceMotion: reduceMotion, response: 0.26, dampingFraction: 0.55)) {
+                boundaryNudgeX = 0
+            }
+        }
     }
 
     // MARK: - Subviews
@@ -138,16 +152,13 @@ struct MonthCalendarGridView: View {
                             }
                         } label: {
                             Image(systemName: "chevron.left")
-                                .font(.system(size: 13, weight: .semibold))
-                                .foregroundStyle(surface.primaryText.opacity(0.82))
-                                .frame(width: 32, height: 32)
-                                .background(
-                                    Circle()
-                                        .fill(surface.secondarySurface)
-                                )
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(surface.primaryText.opacity(0.84))
+                                .frame(width: 36, height: 36)
+                                .liquidGlassCircle(colorScheme: colorScheme, useMaterial: false)
                                 .contentShape(Circle())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(LiquidGlassPressButtonStyle())
                         .accessibilityLabel("Предыдущий месяц")
                     }
 
@@ -158,16 +169,13 @@ struct MonthCalendarGridView: View {
                             }
                         } label: {
                             Image(systemName: "chevron.right")
-                                .font(.system(size: 13, weight: .semibold))
-                                .foregroundStyle(surface.primaryText.opacity(0.82))
-                                .frame(width: 32, height: 32)
-                                .background(
-                                    Circle()
-                                        .fill(surface.secondarySurface)
-                                )
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(surface.primaryText.opacity(0.84))
+                                .frame(width: 36, height: 36)
+                                .liquidGlassCircle(colorScheme: colorScheme, useMaterial: false)
                                 .contentShape(Circle())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(LiquidGlassPressButtonStyle())
                         .disabled(!canGoNextMonth)
                         .opacity(canGoNextMonth ? 1 : 0.32)
                         .accessibilityLabel("Следующий месяц")
@@ -231,17 +239,26 @@ struct MonthCalendarGridView: View {
                     return
                 }
 
-                let damping: CGFloat = (dx < 0 && !canGoNextMonth) ? 0.10 : 0.24
+                let isBlockedForward = dx < 0 && !canGoNextMonth
+                if isBlockedForward && dx <= -24 && !didFireBoundaryHaptic {
+                    didFireBoundaryHaptic = true
+                    onBoundaryHit?()
+                }
+
+                let damping: CGFloat = isBlockedForward ? 0.16 : 0.42
+                let maxLimit: CGFloat = isBlockedForward ? 16 : Self.maxDragFeedbackOffset
                 let rawOffset = dx * damping
-                dragOffset = max(-Self.maxDragFeedbackOffset, min(Self.maxDragFeedbackOffset, rawOffset))
+                dragOffset = max(-maxLimit, min(maxLimit, rawOffset))
             }
             .onEnded { value in
                 let dx = value.translation.width
                 let dy = value.translation.height
                 let isHorizontal = abs(dx) > 14 && abs(dx) > abs(dy) * 1.4
-                guard dragOffset != 0 || isHorizontal else { return }
+                let shouldResetBoundary = didFireBoundaryHaptic
+                didFireBoundaryHaptic = false
+                guard dragOffset != 0 || isHorizontal || shouldResetBoundary else { return }
 
-                withAnimation(AppMotion.spring(reduceMotion: reduceMotion, response: 0.30, dampingFraction: 0.88)) {
+                withAnimation(AppMotion.spring(reduceMotion: reduceMotion, response: 0.30, dampingFraction: 0.86)) {
                     dragOffset = 0
                     guard isHorizontal else { return }
 
@@ -262,7 +279,17 @@ struct MonthCalendarGridView: View {
         let isSelected = selectedDay == day.dayKey && !day.isFuture
 
         return Button {
-            onTapDay(day.dayKey)
+            if day.isFuture {
+                onBoundaryHit?()
+                if AppMotion.shouldAnimate(reduceMotion: reduceMotion) {
+                    withAnimation(AppMotion.snappy(reduceMotion: reduceMotion, duration: 0.08)) {
+                        boundaryNudgeX = -3.5
+                    }
+                    nudgeTrigger &+= 1
+                }
+            } else {
+                onTapDay(day.dayKey)
+            }
         } label: {
             ZStack {
                 DayCircleView(
@@ -287,8 +314,7 @@ struct MonthCalendarGridView: View {
             .frame(maxWidth: .infinity, minHeight: cellHeight)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .disabled(day.isFuture)
+        .buttonStyle(DayCirclePressButtonStyle())
         .accessibilityLabel(dayAccessibilityLabel(for: day, isSelected: isSelected))
         .accessibilityValue(dayAccessibilityValue(for: day))
         .accessibilityHint(dayAccessibilityHint(for: day, isSelected: isSelected))

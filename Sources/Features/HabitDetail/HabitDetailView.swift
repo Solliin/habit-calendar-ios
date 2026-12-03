@@ -75,6 +75,9 @@ struct HabitDetailView: View {
                             onSwipeMonth: { translationWidth in
                                 _ = viewModel.handleMonthSwipe(translationWidth: translationWidth)
                             },
+                            onBoundaryHit: {
+                                container.haptics.notifyBoundary()
+                            },
                             onTapDay: { dayKey in
                                 viewModel.handleDayTap(dayKey)
                             }
@@ -163,9 +166,9 @@ struct HabitDetailView: View {
                 dismiss()
             } label: {
                 Image(systemName: "chevron.left")
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(surface.primaryText)
-                    .frame(width: 38, height: 38)
+                    .frame(width: 42, height: 42)
                     .liquidGlassCircle(colorScheme: colorScheme)
                     .contentShape(Circle())
             }
@@ -180,9 +183,9 @@ struct HabitDetailView: View {
                 }
             } label: {
                 Image(systemName: "ellipsis")
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(surface.primaryText)
-                    .frame(width: 38, height: 38)
+                    .frame(width: 42, height: 42)
                     .liquidGlassCircle(colorScheme: colorScheme)
                     .contentShape(Circle())
             }

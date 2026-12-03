@@ -327,6 +327,7 @@ struct SettingsView: View {
                     titleForOption: \.title,
                     colorScheme: colorScheme,
                     accessibilityLabelText: "Тема",
+                    onHapticTick: { viewModel.container.haptics.selectionChanged() },
                     onSelect: { mode in
                         viewModel.appearanceMode = mode
                     }
@@ -344,11 +345,29 @@ struct SettingsView: View {
                     titleForOption: \.title,
                     colorScheme: colorScheme,
                     accessibilityLabelText: "Вид списка",
+                    onHapticTick: { viewModel.container.haptics.selectionChanged() },
                     onSelect: { density in
                         viewModel.listDensity = density
                     }
                 )
             }
+
+            Rectangle()
+                .fill(surface.divider)
+                .frame(height: 1)
+
+            Toggle(isOn: $viewModel.hapticsEnabled) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Тактильный отклик")
+                        .font(.system(.subheadline, design: .rounded, weight: .medium))
+                        .foregroundStyle(surface.primaryText)
+
+                    Text("Вибрация при отметках и жестах")
+                        .font(.system(.caption, design: .rounded))
+                        .foregroundStyle(surface.secondaryText)
+                }
+            }
+            .tint(surface.warmAccent)
         }
         .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
