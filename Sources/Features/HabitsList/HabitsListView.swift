@@ -3,132 +3,130 @@ import SwiftUI
 /// Главный экран со списком привычек, фильтрами, поиском и быстрыми действиями.
 @MainActor
 struct HabitsListView: View {
+    private enum LocalSheet: Identifiable {
+        case friendStory(UUID)
+        case counterInput(HabitCardPresentation)
+
+        var id: String {
+            switch self {
+            case .friendStory(let id):
+                return "story-\(id.uuidString)"
+            case .counterInput(let card):
+                return "counter-\(card.id.uuidString)"
+            }
+        }
+    }
+
     let container: AppContainer
     private let showsHeaderAddButton: Bool
+    private let managesRootSheets: Bool
+    private let externalRouter: AppRouter?
 
     @State private var viewModel: HabitsListViewModel
-    @State private var router: AppRouter
+    @State private var ownedRouter: AppRouter
     @State private var editMode: EditMode = .inactive
-    @State private var counterInputTarget: HabitCardPresentation?
-    @State private var selectedFriendStoryID: UUID?
+    @State private var localSheet: LocalSheet?
     @State private var pendingJoinCode: String?
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(
         container: AppContainer,
         router: AppRouter? = nil,
-        showsHeaderAddButton: Bool = true
+        showsHeaderAddButton: Bool = true,
+        managesRootSheets: Bool = true
     ) {
         self.container = container
+        self.externalRouter = router
         self.showsHeaderAddButton = showsHeaderAddButton
+        self.managesRootSheets = managesRootSheets
         self._viewModel = State(initialValue: HabitsListViewModel(container: container))
-        self._router = State(initialValue: router ?? AppRouter())
+        self._ownedRouter = State(initialValue: router ?? AppRouter())
+    }
+
+    private var activeRouter: AppRouter {
+        externalRouter ?? ownedRouter
+    }
+
+    private var activeSheetBinding: Binding<AppSheetRoute?> {
+        Binding(
+            get: { activeRouter.activeSheet },
+            set: { activeRouter.activeSheet = $0 }
+        )
     }
 
     private var surface: AppSurfacePalette {
         AppSurfacePalette.resolve(colorScheme: colorScheme)
     }
 
-    private var activeFriendStory: CircleFriendStory? {
-        guard let selectedFriendStoryID else { return nil }
-        return viewModel.friendStories.first(where: { $0.id == selectedFriendStoryID })
-    }
-
-    private var isFriendStoryPresented: Binding<Bool> {
-        Binding(
-            get: { selectedFriendStoryID != nil && activeFriendStory != nil },
-            set: { isPresented in
-                if !isPresented {
-                    selectedFriendStoryID = nil
-                }
-            }
-        )
-    }
-
     var body: some View {
-        ZStack(alignment: .bottom) {
-            WarmAmbientBackground(colorScheme: colorScheme)
+        applyRootPresentationIfNeeded(to: mainContent)
+    }
 
-            VStack(spacing: 0) {
-                headerBar
-                    .padding(.horizontal, 16)
-                    .padding(.top, 10)
-                    .padding(.bottom, 8)
+    private var mainContent: some View {
+        VStack(spacing: 0) {
+            headerBar
+                .padding(.horizontal, 16)
+                .padding(.top, 12)
+                .padding(.bottom, 8)
 
-                List {
-                    headerRows
-                    contentSection
-                    bottomSpacerRow
-                }
-                .listStyle(.plain)
-                .listSectionSpacing(0)
-                .scrollContentBackground(.hidden)
-                .environment(\.editMode, $editMode)
+            List {
+                headerRows
+                contentSection
+                bottomSpacerRow
             }
-
+            .listStyle(.plain)
+            .listSectionSpacing(0)
+            .environment(\.defaultMinListRowHeight, 0)
+            .scrollIndicators(.hidden)
+            .scrollContentBackground(.hidden)
+            .environment(\.editMode, $editMode)
+        }
+        .background {
+            WarmAmbientBackground(colorScheme: colorScheme)
+        }
+        .overlay(alignment: .bottom) {
             bottomOverlay
         }
-        .sheet(item: $router.activeSheet, onDismiss: {
-            pendingJoinCode = nil
-        }) { route in
-            switch route {
-            case .detail(let habitID):
-                HabitDetailView(habitID: habitID, container: container)
-            case .editor(let mode):
-                HabitEditorView(mode: mode, container: container)
-            case .settings:
-                SettingsView(container: container, showsDismissButton: true)
-            case .paywall(let trigger):
-                PaywallView(trigger: trigger, container: container) {
-                    viewModel.load()
-                }
-            case .joinCircle:
-                JoinCircleSheetView(
-                    container: container,
-                    initialCode: pendingJoinCode,
-                    onJoined: { _ in
-                        pendingJoinCode = nil
-                        viewModel.load()
-                        if case .joinCircle = router.activeSheet {
-                            router.dismissSheet()
+        .sheet(item: $localSheet) { sheet in
+            switch sheet {
+            case .friendStory(let storyID):
+                if let story = viewModel.friendStories.first(where: { $0.id == storyID }) {
+                    FriendStorySheetView(
+                        story: story,
+                        currentCheersCount: story.cheersCount,
+                        onCheer: {
+                            viewModel.sendCheer(to: story)
                         }
-                    }
-                )
-            }
-        }
-        .sheet(isPresented: isFriendStoryPresented) {
-            if let story = activeFriendStory {
-                FriendStorySheetView(
-                    story: story,
-                    currentCheersCount: story.cheersCount,
-                    onCheer: {
-                        viewModel.sendCheer(to: story)
-                    }
-                )
-            }
-        }
-        .sheet(item: $counterInputTarget) { card in
-            CounterValueInputSheet(
-                title: card.habit.title,
-                subtitle: "Сегодня",
-                currentValue: card.todayValue,
-                targetValue: card.habit.goalType.targetValue,
-                unit: card.habit.goalType.unitTitle,
-                accentColor: card.palette(for: colorScheme).accent,
-                onCommit: { newValue in
-                    viewModel.setCounterValue(
-                        habitID: card.id,
-                        dayKey: container.todayDayKey,
-                        value: newValue
                     )
+                } else {
+                    Color.clear
+                        .onAppear {
+                            localSheet = nil
+                        }
                 }
-            )
+
+            case .counterInput(let card):
+                CounterValueInputSheet(
+                    title: card.habit.title,
+                    subtitle: "Сегодня",
+                    currentValue: card.todayValue,
+                    targetValue: card.habit.goalType.targetValue,
+                    unit: card.habit.goalType.unitTitle,
+                    accentColor: card.palette(for: colorScheme).accent,
+                    onCommit: { newValue in
+                        viewModel.setCounterValue(
+                            habitID: card.id,
+                            dayKey: container.todayDayKey,
+                            value: newValue
+                        )
+                    }
+                )
+            }
         }
         .onAppear {
             viewModel.syncIfNeeded()
-            handlePendingDeepLinkIfNeeded()
-            handlePendingInviteCodeIfNeeded()
         }
         .onChange(of: container.dataRevision) { _, _ in
             viewModel.syncIfNeeded()
@@ -137,12 +135,6 @@ struct HabitsListView: View {
             if newPhase == .active {
                 viewModel.syncIfNeeded()
             }
-        }
-        .onChange(of: container.pendingDeepLinkHabitID) { _, _ in
-            handlePendingDeepLinkIfNeeded()
-        }
-        .onChange(of: container.pendingInviteCode) { _, _ in
-            handlePendingInviteCodeIfNeeded()
         }
         .onChange(of: viewModel.canReorderManually) { _, canReorder in
             if !canReorder && editMode == .active {
@@ -153,14 +145,60 @@ struct HabitsListView: View {
         }
     }
 
+    @ViewBuilder
+    private func applyRootPresentationIfNeeded<Content: View>(to content: Content) -> some View {
+        if managesRootSheets {
+            content
+                .sheet(item: activeSheetBinding, onDismiss: {
+                    pendingJoinCode = nil
+                }) { route in
+                    switch route {
+                    case .detail(let habitID):
+                        HabitDetailView(habitID: habitID, container: container)
+                    case .editor(let mode):
+                        HabitEditorView(mode: mode, container: container)
+                    case .settings:
+                        SettingsView(container: container, showsDismissButton: true)
+                    case .paywall(let trigger):
+                        PaywallView(trigger: trigger, container: container) {
+                            viewModel.load()
+                        }
+                    case .joinCircle:
+                        JoinCircleSheetView(
+                            container: container,
+                            initialCode: pendingJoinCode,
+                            onJoined: { _ in
+                                pendingJoinCode = nil
+                                viewModel.load()
+                            }
+                        )
+                    }
+                }
+                .onAppear {
+                    handlePendingDeepLinkIfNeeded()
+                    handlePendingInviteCodeIfNeeded()
+                }
+                .onChange(of: container.pendingDeepLinkHabitID) { _, _ in
+                    handlePendingDeepLinkIfNeeded()
+                }
+                .onChange(of: container.pendingInviteCode) { _, _ in
+                    handlePendingInviteCodeIfNeeded()
+                }
+        } else {
+            content
+        }
+    }
+
     // MARK: - Header & Controls
 
     private var headerBar: some View {
         HStack(alignment: .center, spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Привычки")
-                    .font(.system(.largeTitle, design: .rounded, weight: .bold))
+                    .font(.system(size: 32, weight: .bold, design: .rounded))
                     .foregroundStyle(surface.primaryText)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
 
                 Text(viewModel.todayHeaderSubtitle)
                     .font(.system(.subheadline, design: .rounded, weight: .medium))
@@ -277,11 +315,13 @@ struct HabitsListView: View {
             FriendsStoriesStripView(
                 stories: viewModel.friendStories,
                 onTapStory: { story in
-                    selectedFriendStoryID = story.id
+                    localSheet = .friendStory(story.id)
                 },
                 onTapInvite: {
-                    pendingJoinCode = container.consumePendingInviteCode()
-                    router.openJoinCircle()
+                    if managesRootSheets {
+                        pendingJoinCode = container.consumePendingInviteCode()
+                    }
+                    activeRouter.openJoinCircle()
                 }
             )
             .listRowSeparator(.hidden)
@@ -294,7 +334,7 @@ struct HabitsListView: View {
             filterAndStatusRow
                 .listRowSeparator(.hidden)
                 .listRowBackground(Color.clear)
-                .listRowInsets(EdgeInsets(top: 2, leading: 16, bottom: 10, trailing: 16))
+                .listRowInsets(EdgeInsets(top: 2, leading: 0, bottom: 10, trailing: 0))
                 .deleteDisabled(true)
         }
 
@@ -367,6 +407,7 @@ struct HabitsListView: View {
                         .buttonStyle(.borderless)
                     }
                 }
+                .padding(.horizontal, 16)
                 .padding(.vertical, 2)
             }
 
@@ -388,6 +429,7 @@ struct HabitsListView: View {
                         )
                 }
                 .buttonStyle(.borderless)
+                .padding(.trailing, 16)
             }
         }
     }
@@ -461,7 +503,7 @@ struct HabitsListView: View {
             HabitCardView(
                 card: card,
                 onSelectCard: {
-                    router.openDetail(habitID: card.habit.id)
+                    activeRouter.openDetail(habitID: card.habit.id)
                 },
                 onTapDay: { dayKey in
                     viewModel.tapDay(habitID: card.habit.id, dayKey: dayKey)
@@ -470,7 +512,7 @@ struct HabitsListView: View {
                     viewModel.adjustTodayCounter(habitID: card.habit.id, delta: delta)
                 },
                 onTapCounterValue: {
-                    counterInputTarget = card
+                    localSheet = .counterInput(card)
                 }
             )
 
@@ -478,7 +520,7 @@ struct HabitsListView: View {
             CompactHabitRowView(
                 card: card,
                 onSelectCard: {
-                    router.openDetail(habitID: card.habit.id)
+                    activeRouter.openDetail(habitID: card.habit.id)
                 },
                 onTapToday: {
                     viewModel.tapDay(habitID: card.habit.id, dayKey: container.todayDayKey)
@@ -487,7 +529,7 @@ struct HabitsListView: View {
                     viewModel.adjustTodayCounter(habitID: card.habit.id, delta: delta)
                 },
                 onTapCounterValue: {
-                    counterInputTarget = card
+                    localSheet = .counterInput(card)
                 }
             )
         }
@@ -496,20 +538,20 @@ struct HabitsListView: View {
     @ViewBuilder
     private func cardContextMenu(for card: HabitCardPresentation) -> some View {
         Button {
-            router.openDetail(habitID: card.id)
+            activeRouter.openDetail(habitID: card.id)
         } label: {
             Label("Открыть статистику", systemImage: "chart.bar.xaxis")
         }
 
         Button {
-            router.openEditHabit(card.habit)
+            activeRouter.openEditHabit(card.habit)
         } label: {
             Label("Изменить", systemImage: "pencil")
         }
 
         if card.habit.goalType.isCounter {
             Button {
-                counterInputTarget = card
+                localSheet = .counterInput(card)
             } label: {
                 Label("Ввести значение", systemImage: "number")
             }
@@ -590,7 +632,7 @@ struct HabitsListView: View {
                     Button {
                         withAnimation(.snappy(duration: 0.25)) {
                             if !viewModel.attemptCreateFromTemplate(template) {
-                                router.openPaywall(.habitLimit)
+                                activeRouter.openPaywall(.habitLimit)
                             }
                         }
                     } label: {
@@ -709,16 +751,14 @@ struct HabitsListView: View {
                         try? await Task.sleep(nanoseconds: 5_000_000_000)
                         guard !Task.isCancelled else { return }
                         if viewModel.undoAction?.id == undoAction.id {
-                            withAnimation(.snappy(duration: 0.2)) {
-                                viewModel.dismissUndo()
-                            }
+                            viewModel.dismissUndo()
                         }
                     }
             }
         }
         .padding(.horizontal, 16)
         .padding(.bottom, showsHeaderAddButton ? 14 : 78)
-        .animation(.snappy(duration: 0.25), value: viewModel.undoAction?.id)
+        .animation(AppMotion.snappy(reduceMotion: reduceMotion, duration: 0.24), value: viewModel.undoAction?.id)
     }
 
     private func undoToast(_ action: HabitUndoAction) -> some View {
@@ -730,9 +770,7 @@ struct HabitsListView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
 
             Button {
-                withAnimation(.snappy(duration: 0.2)) {
-                    viewModel.performUndo()
-                }
+                viewModel.performUndo()
             } label: {
                 Text("Отменить")
                     .font(.system(.footnote, design: .rounded, weight: .bold))
@@ -741,9 +779,7 @@ struct HabitsListView: View {
             .buttonStyle(.plain)
 
             Button {
-                withAnimation(.snappy(duration: 0.2)) {
-                    viewModel.dismissUndo()
-                }
+                viewModel.dismissUndo()
             } label: {
                 Image(systemName: "xmark")
                     .font(.system(size: 11, weight: .bold))
@@ -772,21 +808,21 @@ struct HabitsListView: View {
 
     private func openCreateOrPaywall() {
         if viewModel.canCreateNewHabit {
-            router.openCreateHabit()
+            activeRouter.openCreateHabit()
         } else {
-            router.openPaywall(.habitLimit)
+            activeRouter.openPaywall(.habitLimit)
         }
     }
 
     private func handlePendingDeepLinkIfNeeded() {
         guard let habitID = container.consumePendingDeepLinkHabitID() else { return }
-        router.openDetail(habitID: habitID)
+        activeRouter.openDetail(habitID: habitID)
     }
 
     private func handlePendingInviteCodeIfNeeded() {
         guard let code = container.consumePendingInviteCode() else { return }
         pendingJoinCode = code
-        router.openJoinCircle()
+        activeRouter.openJoinCircle()
     }
 }
 

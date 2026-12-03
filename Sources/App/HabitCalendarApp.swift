@@ -5,7 +5,14 @@ import UIKit
 @main
 @MainActor
 struct HabitCalendarApp: App {
-    @State private var container = AppContainer.makeLive()
+    @State private var container: AppContainer
+    @State private var lastObservedDay: DayKey
+
+    init() {
+        let liveContainer = AppContainer.makeLive()
+        _container = State(initialValue: liveContainer)
+        _lastObservedDay = State(initialValue: liveContainer.todayDayKey)
+    }
 
     var body: some Scene {
         WindowGroup {
@@ -24,15 +31,22 @@ struct HabitCalendarApp: App {
                         .publisher(for: .NSCalendarDayChanged)
                         .receive(on: RunLoop.main)
                 ) { _ in
-                    container.notifyDataChanged()
+                    handleCalendarDayOrTimeChange()
                 }
                 .onReceive(
                     NotificationCenter.default
                         .publisher(for: UIApplication.significantTimeChangeNotification)
                         .receive(on: RunLoop.main)
                 ) { _ in
-                    container.notifyDataChanged()
+                    handleCalendarDayOrTimeChange()
                 }
         }
+    }
+
+    private func handleCalendarDayOrTimeChange() {
+        let currentDay = container.todayDayKey
+        guard currentDay != lastObservedDay else { return }
+        lastObservedDay = currentDay
+        container.notifyDataChanged()
     }
 }

@@ -291,7 +291,7 @@ final class HabitsListViewModel {
             }
 
             container.notifyDataChanged()
-            load()
+            reloadSingleHabit(habitID: habitID)
             syncSocialCheckInIfToday(habitID: habitID, dayKey: dayKey)
         } catch {
             errorMessage = error.localizedDescription
@@ -332,7 +332,7 @@ final class HabitsListViewModel {
             }
 
             container.notifyDataChanged()
-            load()
+            reloadSingleHabit(habitID: habitID)
             syncSocialCheckInIfToday(habitID: habitID, dayKey: today)
         } catch {
             errorMessage = error.localizedDescription
@@ -382,7 +382,7 @@ final class HabitsListViewModel {
             }
 
             container.notifyDataChanged()
-            load()
+            reloadSingleHabit(habitID: habitID)
             syncSocialCheckInIfToday(habitID: habitID, dayKey: dayKey)
         } catch {
             errorMessage = error.localizedDescription
@@ -420,7 +420,7 @@ final class HabitsListViewModel {
             undoAction = nil
             container.haptics.notifySuccess()
             container.notifyDataChanged()
-            load()
+            reloadSingleHabit(habitID: habitID)
             syncSocialCheckInIfToday(habitID: habitID, dayKey: today)
         } catch {
             errorMessage = error.localizedDescription
@@ -453,7 +453,7 @@ final class HabitsListViewModel {
             )
             container.haptics.impactLight()
             container.notifyDataChanged()
-            load()
+            reloadSingleHabit(habitID: habitID)
             syncSocialCheckInIfToday(habitID: habitID, dayKey: today)
         } catch {
             errorMessage = error.localizedDescription
@@ -499,7 +499,7 @@ final class HabitsListViewModel {
                 undoAction = nil
                 container.haptics.impactLight()
                 container.notifyDataChanged()
-                load()
+                reloadSingleHabit(habitID: habitID)
                 syncSocialCheckInIfToday(habitID: habitID, dayKey: dayKey)
 
             case .archive(let habitID):
@@ -625,6 +625,39 @@ final class HabitsListViewModel {
 
     // MARK: - Helpers
 
+    private func reloadSingleHabit(habitID: UUID) {
+        let today = container.todayDayKey
+        guard lastLoadedRevision + 1 == container.dataRevision,
+              lastLoadedDay == today,
+              let index = cards.firstIndex(where: { $0.id == habitID }) else {
+            load()
+            return
+        }
+
+        do {
+            errorMessage = nil
+            let entries = try container.repository.fetchEntries(for: habitID)
+            var entriesByDay: [DayKey: Int] = [:]
+            entriesByDay.reserveCapacity(entries.count)
+            for entry in entries where entry.dayKey <= today {
+                entriesByDay[entry.dayKey] = max(entriesByDay[entry.dayKey] ?? 0, entry.value)
+            }
+
+            let existingCard = cards[index]
+            cards[index] = makePresentation(
+                habit: existingCard.habit,
+                entriesByDay: entriesByDay,
+                today: today,
+                sharedMembersCount: existingCard.sharedMembersCount
+            )
+            lastLoadedRevision = container.dataRevision
+            lastLoadedDay = today
+        } catch {
+            errorMessage = error.localizedDescription
+            load()
+        }
+    }
+
     private func syncSocialCheckInIfToday(habitID: UUID, dayKey: DayKey) {
         guard dayKey == container.todayDayKey,
               let updatedCard = cards.first(where: { $0.id == habitID }) else {
@@ -633,7 +666,7 @@ final class HabitsListViewModel {
         try? container.socialRepository.syncLocalCheckIn(
             habitID: habitID,
             completedToday: updatedCard.isCompletedToday,
-            streakDays: updatedCard.streakSummary.current
+            streakDays: updatedCard.streakSummary.comparableDays
         )
     }
 

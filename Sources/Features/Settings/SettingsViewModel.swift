@@ -64,6 +64,8 @@ final class SettingsViewModel {
 
     @ObservationIgnored
     private var lastLoadedRevision: Int = -1
+    @ObservationIgnored
+    private var hasLoadedNotificationStatus = false
 
     init(container: AppContainer) {
         self.container = container
@@ -152,12 +154,16 @@ final class SettingsViewModel {
     /// Синхронизирует состояние только при изменении ревизии данных хранилища.
     func syncIfNeeded() async {
         guard lastLoadedRevision != container.dataRevision else { return }
-        await load()
+        refreshHabitCounts()
+        if !hasLoadedNotificationStatus {
+            await refreshNotificationStatus()
+        }
     }
 
     /// Обновляет статус системного разрешения на уведомления.
     func refreshNotificationStatus() async {
         notificationStatus = await container.notifications.authorizationStatus()
+        hasLoadedNotificationStatus = true
     }
 
     /// Запрашивает разрешение на уведомления и синхронизирует напоминания при успехе.
@@ -310,6 +316,7 @@ final class SettingsViewModel {
     func resetAllData() async {
         do {
             try container.backupManager.clearAll()
+            try? container.socialRepository.clearAllCircles()
             await container.notifications.syncAllReminders(for: [])
             container.notifyDataChanged()
             refreshHabitCounts()
@@ -356,6 +363,7 @@ final class SettingsViewModel {
     func deleteHabitPermanently(id: UUID) async {
         do {
             try container.repository.deleteHabit(id: id)
+            try? container.socialRepository.removeCircle(for: id)
             await container.notifications.removeReminder(for: id)
             container.notifyDataChanged()
             refreshHabitCounts()

@@ -215,17 +215,21 @@ final class HabitEditorViewModel {
         let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return "" }
 
-        let emojis = trimmed.filter { character in
-            character.unicodeScalars.contains { scalar in
-                scalar.properties.isEmojiPresentation ||
-                (scalar.properties.isEmoji && scalar.value > 0x238C)
-            }
+        if let emoji = lastValidEmoji(in: trimmed) {
+            return emoji
         }
+        return lastValidEmoji(in: fallback) ?? ""
+    }
 
-        if let lastEmoji = emojis.last {
-            return String(lastEmoji)
+    private nonisolated static func lastValidEmoji(in text: String) -> String? {
+        let emojis = text.filter { character in
+            let hasEmojiPresentation = character.unicodeScalars.contains { $0.properties.isEmojiPresentation }
+            let hasHighEmojiScalar = character.unicodeScalars.contains { $0.properties.isEmoji && $0.value > 0x238C }
+            let hasEmojiVariantOrKeycap = character.unicodeScalars.contains { $0.properties.isEmoji }
+                && character.unicodeScalars.contains { $0.value == 0xFE0F || $0.value == 0x20E3 }
+            return hasEmojiPresentation || hasHighEmojiScalar || hasEmojiVariantOrKeycap
         }
-        return fallback
+        return emojis.last.map(String.init)
     }
 
     /// Валидирует поля, сохраняет привычку и синхронизирует локальное напоминание.
@@ -278,6 +282,13 @@ final class HabitEditorViewModel {
             )
 
             try container.repository.saveHabit(habit)
+            if isEditing {
+                try? container.socialRepository.updateHabitMetadata(
+                    habitID: habit.id,
+                    title: habit.title,
+                    emoji: habit.emoji
+                )
+            }
             await container.notifications.syncReminder(for: habit)
             container.haptics.notifySuccess()
             container.notifyDataChanged()
@@ -345,6 +356,7 @@ final class HabitEditorViewModel {
 
         do {
             try container.repository.deleteHabit(id: existing.id)
+            try? container.socialRepository.removeCircle(for: existing.id)
             await container.notifications.removeReminder(for: existing.id)
             container.haptics.notifySuccess()
             container.notifyDataChanged()

@@ -156,6 +156,30 @@ final class SocialCircleRepositoryTests: XCTestCase {
         XCTAssertTrue(try repository.fetchCircles().isEmpty)
     }
 
+    func testUpdateHabitMetadataRemoveCircleAndClearAllCircles() throws {
+        let habit1 = makeHabit()
+        let habit2 = makeHabit()
+        let circle1 = try repository.createCircle(for: habit1)
+        let circle2 = try repository.createCircle(for: habit2)
+
+        try repository.updateHabitMetadata(habitID: habit1.id, title: "Новое имя", emoji: "🔥")
+        var expectedCircle1 = circle1
+        expectedCircle1.habitTitle = "Новое имя"
+        expectedCircle1.habitEmoji = "🔥"
+        XCTAssertEqual(try repository.circle(for: habit1.id), expectedCircle1)
+        XCTAssertEqual(try repository.circle(for: habit2.id), circle2)
+        XCTAssertEqual(try reloadedRepository().circle(for: habit1.id), expectedCircle1)
+        XCTAssertEqual(try reloadedRepository().circle(for: habit2.id), circle2)
+
+        try repository.removeCircle(for: habit1.id)
+        XCTAssertNil(try repository.circle(for: habit1.id))
+        XCTAssertEqual(try repository.circle(for: habit2.id), circle2)
+        XCTAssertEqual(try reloadedRepository().fetchCircles(), [circle2])
+
+        try repository.clearAllCircles()
+        XCTAssertTrue(try reloadedRepository().fetchCircles().isEmpty)
+    }
+
     private func reloadedRepository() -> LocalSocialCircleRepository {
         LocalSocialCircleRepository(userDefaults: defaults)
     }

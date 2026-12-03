@@ -32,24 +32,34 @@ final class StoreKitSubscriptionManager: SubscriptionManaging {
     var errorMessage: String?
     private(set) var debugOverridePro: Bool?
     private var loadedProducts: [SubscriptionPlanKind: Product] = [:]
+    private var storeKitPlanTitle: String?
 
+    @ObservationIgnored private let defaultIsPro: Bool
     @ObservationIgnored private let userDefaults: UserDefaults
     @ObservationIgnored private let updatesTaskHolder = UpdatesTaskHolder()
 
     var isPro: Bool {
-        debugOverridePro ?? hasActiveStoreKitEntitlement
+        debugOverridePro ?? (defaultIsPro || hasActiveStoreKitEntitlement)
     }
 
-    init(userDefaults: UserDefaults = .standard, listenForUpdates: Bool = true) {
+    init(
+        userDefaults: UserDefaults = .standard,
+        listenForUpdates: Bool = true,
+        defaultIsPro: Bool = false
+    ) {
         self.userDefaults = userDefaults
+        self.defaultIsPro = defaultIsPro
         let storedOverride = userDefaults.object(forKey: Self.debugOverrideKey) as? Bool
         self.debugOverridePro = storedOverride
-        if storedOverride == true {
-            self.activePlanTitle = "Тестовый Pro"
-        }
+        self.activePlanTitle = Self.resolvePlanTitle(
+            debugOverridePro: storedOverride,
+            hasActiveStoreKitEntitlement: false,
+            storeKitPlanTitle: nil,
+            defaultIsPro: defaultIsPro
+        )
 
         if listenForUpdates {
-            self.updatesTaskHolder.task = Task { [weak self] in
+            self.updatesTaskHolder.task = Task.detached(priority: .utility) { [weak self] in
                 for await result in Transaction.updates {
                     if Task.isCancelled { break }
                     guard let self else { break }
@@ -66,7 +76,7 @@ final class StoreKitSubscriptionManager: SubscriptionManaging {
         } else {
             userDefaults.removeObject(forKey: Self.debugOverrideKey)
         }
-        activePlanTitle = (override == true ? "Тестовый Pro" : nil)
+        activePlanTitle = resolvedPlanTitle()
     }
 
     func displayPrice(for plan: SubscriptionPlanKind) -> String {
@@ -117,16 +127,43 @@ final class StoreKitSubscriptionManager: SubscriptionManaging {
         if let resolved {
             hasActiveStoreKitEntitlement = true
             expirationDate = resolved.expirationDate
-            if debugOverridePro == nil {
-                activePlanTitle = resolved.plan.title
-            }
+            storeKitPlanTitle = resolved.plan.title
         } else {
             hasActiveStoreKitEntitlement = false
             expirationDate = nil
-            if debugOverridePro == nil {
-                activePlanTitle = nil
-            }
+            storeKitPlanTitle = nil
         }
+        activePlanTitle = resolvedPlanTitle()
+    }
+
+    private func resolvedPlanTitle() -> String? {
+        Self.resolvePlanTitle(
+            debugOverridePro: debugOverridePro,
+            hasActiveStoreKitEntitlement: hasActiveStoreKitEntitlement,
+            storeKitPlanTitle: storeKitPlanTitle,
+            defaultIsPro: defaultIsPro
+        )
+    }
+
+    private static func resolvePlanTitle(
+        debugOverridePro: Bool?,
+        hasActiveStoreKitEntitlement: Bool,
+        storeKitPlanTitle: String?,
+        defaultIsPro: Bool
+    ) -> String? {
+        if debugOverridePro == true {
+            return "Тестовый Pro"
+        }
+        if debugOverridePro == false {
+            return nil
+        }
+        if hasActiveStoreKitEntitlement {
+            return storeKitPlanTitle ?? "Pro"
+        }
+        if defaultIsPro {
+            return "Pro"
+        }
+        return nil
     }
 
     func purchase(_ plan: SubscriptionPlanKind) async -> Bool {

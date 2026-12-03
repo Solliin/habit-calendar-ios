@@ -38,6 +38,15 @@ protocol SocialCircleRepositoryProtocol: Sendable {
     func sendCheer(circleID: String, memberID: UUID) throws -> HabitCircle
     func leaveCircle(id: String) throws
     func seedDemoCircleIfNeeded(for habits: [Habit]) throws
+    func updateHabitMetadata(habitID: UUID, title: String, emoji: String) throws
+    func removeCircle(for habitID: UUID) throws
+    func clearAllCircles() throws
+}
+
+extension SocialCircleRepositoryProtocol {
+    func updateHabitMetadata(habitID: UUID, title: String, emoji: String) throws {}
+    func removeCircle(for habitID: UUID) throws {}
+    func clearAllCircles() throws {}
 }
 
 /// Локальное персистентное хранилище кругов привычек на базе UserDefaults.
@@ -247,6 +256,43 @@ final class LocalSocialCircleRepository: SocialCircleRepositoryProtocol, @unchec
             circles.removeAll { $0.id == id }
             if circles.count != initialCount {
                 try saveCirclesLocked(circles)
+            }
+        }
+    }
+
+    func updateHabitMetadata(habitID: UUID, title: String, emoji: String) throws {
+        try lock.withLock {
+            var circles = loadCirclesLocked()
+            var didChange = false
+            for index in circles.indices where circles[index].habitID == habitID {
+                if circles[index].habitTitle != title || circles[index].habitEmoji != emoji {
+                    circles[index].habitTitle = title
+                    circles[index].habitEmoji = emoji
+                    didChange = true
+                }
+            }
+            if didChange {
+                try saveCirclesLocked(circles)
+            }
+        }
+    }
+
+    func removeCircle(for habitID: UUID) throws {
+        try lock.withLock {
+            var circles = loadCirclesLocked()
+            let initialCount = circles.count
+            circles.removeAll { $0.habitID == habitID }
+            if circles.count != initialCount {
+                try saveCirclesLocked(circles)
+            }
+        }
+    }
+
+    func clearAllCircles() throws {
+        try lock.withLock {
+            let circles = loadCirclesLocked()
+            if !circles.isEmpty {
+                try saveCirclesLocked([])
             }
         }
     }

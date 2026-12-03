@@ -50,12 +50,14 @@ struct HabitCardView: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.borderless)
+                .layoutPriority(1)
 
                 if card.sharedMembersCount > 0 {
                     Button(action: onSelectCard) {
                         sharedMembersBadge(palette: palette)
                     }
                     .buttonStyle(.borderless)
+                    .fixedSize(horizontal: true, vertical: false)
                 }
 
                 if let counterText = card.counterProgressText {
@@ -87,6 +89,7 @@ struct HabitCardView: View {
                         )
                     }
                     .buttonStyle(.borderless)
+                    .fixedSize(horizontal: true, vertical: false)
                     .accessibilityLabel("Прогресс на сегодня: \(counterText)")
                     .accessibilityHint("Нажмите, чтобы ввести точное значение")
                 } else {
@@ -107,6 +110,7 @@ struct HabitCardView: View {
                             )
                     }
                     .buttonStyle(.borderless)
+                    .fixedSize(horizontal: true, vertical: false)
                 }
             }
 
@@ -135,8 +139,9 @@ struct HabitCardView: View {
                                 isScheduled: day.isScheduled,
                                 isFuture: false,
                                 palette: palette,
-                                diameter: 34
+                                diameter: 32
                             )
+                            .equatable()
                         }
                         .frame(maxWidth: .infinity)
                         .contentShape(Rectangle())
@@ -185,8 +190,6 @@ struct HabitCardView: View {
             tint: palette.cardBackground.opacity(colorScheme == .dark ? 0.78 : 0.82),
             colorScheme: colorScheme
         )
-        .contentShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
-        .onTapGesture(perform: onSelectCard)
     }
 
     // MARK: - Subviews & Helpers
@@ -271,6 +274,7 @@ struct HabitCardView: View {
 @MainActor
 struct CompactHabitRowView: View {
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     let card: HabitCardPresentation
     let onSelectCard: () -> Void
@@ -361,8 +365,6 @@ struct CompactHabitRowView: View {
             tint: palette.cardBackground.opacity(colorScheme == .dark ? 0.78 : 0.82),
             colorScheme: colorScheme
         )
-        .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .onTapGesture(perform: onSelectCard)
     }
 
     // MARK: - Compact Controls
@@ -389,7 +391,7 @@ struct CompactHabitRowView: View {
             }
             .frame(width: 38, height: 38)
             .contentShape(Circle())
-            .animation(.easeInOut(duration: 0.2), value: card.isCompletedToday)
+            .animation(AppMotion.fastFade(reduceMotion: reduceMotion), value: card.isCompletedToday)
         }
         .buttonStyle(.borderless)
         .accessibilityLabel("\(card.habit.title), сегодня")

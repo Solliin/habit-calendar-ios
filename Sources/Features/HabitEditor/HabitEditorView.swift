@@ -231,7 +231,7 @@ struct HabitEditorView: View {
                     .buttonStyle(.plain)
                 }
             }
-            .padding(.horizontal, 16)
+            .padding(.horizontal, 4)
         }
     }
 

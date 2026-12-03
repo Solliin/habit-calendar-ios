@@ -49,31 +49,35 @@ struct MainTabView: View {
 
     @State private var selectedTab: AppTab = .habits
     @State private var router = AppRouter()
+    @State private var pendingJoinCode: String?
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let surface = AppSurfacePalette.resolve(colorScheme: colorScheme)
 
         ZStack(alignment: .bottom) {
-            TabView(selection: $selectedTab) {
-                HabitsListView(container: container, router: router, showsHeaderAddButton: false)
-                    .tag(AppTab.habits)
-                    .toolbar(.hidden, for: .tabBar)
-
-                StatsView(
-                    container: container,
-                    onSelectHabit: { id in
-                        selectedTab = .habits
-                        router.openDetail(habitID: id)
-                    }
-                )
-                .tag(AppTab.stats)
-                .toolbar(.hidden, for: .tabBar)
-
-                SettingsView(container: container, showsDismissButton: false)
-                    .tag(AppTab.settings)
-                    .toolbar(.hidden, for: .tabBar)
+            Group {
+                switch selectedTab {
+                case .habits:
+                    HabitsListView(
+                        container: container,
+                        router: router,
+                        showsHeaderAddButton: false,
+                        managesRootSheets: false
+                    )
+                case .stats:
+                    StatsView(
+                        container: container,
+                        onSelectHabit: { id in
+                            router.openDetail(habitID: id)
+                        }
+                    )
+                case .settings:
+                    SettingsView(container: container, showsDismissButton: false)
+                }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
 
             floatingTabOverlay(surface: surface)
                 .padding(.horizontal, 16)
@@ -81,6 +85,30 @@ struct MainTabView: View {
         }
         .ignoresSafeArea(.keyboard, edges: .bottom)
         .tint(surface.warmAccent)
+        .sheet(item: $router.activeSheet, onDismiss: {
+            pendingJoinCode = nil
+        }) { route in
+            switch route {
+            case .detail(let habitID):
+                HabitDetailView(habitID: habitID, container: container)
+            case .editor(let mode):
+                HabitEditorView(mode: mode, container: container)
+            case .settings:
+                SettingsView(container: container, showsDismissButton: true)
+            case .paywall(let trigger):
+                PaywallView(trigger: trigger, container: container) {
+                    container.notifyDataChanged()
+                }
+            case .joinCircle:
+                JoinCircleSheetView(
+                    container: container,
+                    initialCode: pendingJoinCode,
+                    onJoined: { _ in
+                        pendingJoinCode = nil
+                    }
+                )
+            }
+        }
         .onAppear {
             handlePendingDeepLinkIfNeeded()
             handlePendingInviteCodeIfNeeded()
@@ -107,10 +135,14 @@ struct MainTabView: View {
 
             if selectedTab == .habits {
                 addHabitOrbButton(surface: surface)
-                    .transition(.scale(scale: 0.85).combined(with: .opacity))
+                    .transition(
+                        AppMotion.shouldAnimate(reduceMotion: reduceMotion)
+                            ? .scale(scale: 0.85).combined(with: .opacity)
+                            : .opacity
+                    )
             }
         }
-        .animation(.snappy(duration: 0.24), value: selectedTab)
+        .animation(AppMotion.snappy(reduceMotion: reduceMotion, duration: 0.22), value: selectedTab)
     }
 
     private func tabButton(for tab: AppTab, surface: AppSurfacePalette) -> some View {
@@ -119,9 +151,7 @@ struct MainTabView: View {
         return Button {
             if selectedTab != tab {
                 container.haptics.selectionChanged()
-                withAnimation(.snappy(duration: 0.24)) {
-                    selectedTab = tab
-                }
+                selectedTab = tab
             }
         } label: {
             VStack(spacing: 3) {
@@ -131,11 +161,12 @@ struct MainTabView: View {
                 Text(tab.title)
                     .font(.system(size: 10, weight: .semibold, design: .rounded))
                     .lineLimit(1)
+                    .minimumScaleFactor(0.78)
             }
             .foregroundStyle(isSelected ? surface.warmAccent : surface.secondaryText)
             .frame(maxWidth: .infinity)
             .padding(.vertical, 8)
-            .padding(.horizontal, 8)
+            .padding(.horizontal, 4)
             .background {
                 if isSelected {
                     Capsule()
@@ -184,7 +215,8 @@ struct MainTabView: View {
     }
 
     private func handlePendingInviteCodeIfNeeded() {
-        guard container.pendingInviteCode != nil else { return }
+        guard let code = container.consumePendingInviteCode() else { return }
+        pendingJoinCode = code
         selectedTab = .habits
         router.openJoinCircle()
     }

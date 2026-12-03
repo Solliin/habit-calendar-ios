@@ -8,9 +8,11 @@ struct FriendStorySheetView: View {
     let onCheer: () -> Void
 
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var localCheerBonus = 0
     @State private var isPulsing = false
+    @State private var pulseTrigger = 0
 
     init(
         story: CircleFriendStory,
@@ -34,9 +36,7 @@ struct FriendStorySheetView: View {
     }
 
     var body: some View {
-        ZStack {
-            WarmAmbientBackground(colorScheme: colorScheme)
-
+        ScrollView(.vertical, showsIndicators: false) {
             VStack(spacing: 16) {
                 headerSection
                 statusNoteCard
@@ -46,7 +46,11 @@ struct FriendStorySheetView: View {
             .padding(.top, 22)
             .padding(.bottom, 18)
         }
-        .presentationDetents([.height(310)])
+        .scrollBounceBehavior(.basedOnSize)
+        .background {
+            WarmAmbientBackground(colorScheme: colorScheme)
+        }
+        .presentationDetents([.height(340), .medium])
         .presentationDragIndicator(.visible)
     }
 
@@ -117,16 +121,13 @@ struct FriendStorySheetView: View {
             if currentCheersCount == nil {
                 localCheerBonus += 1
             }
-            withAnimation(.spring(response: 0.25, dampingFraction: 0.45)) {
-                isPulsing = true
+            if AppMotion.shouldAnimate(reduceMotion: reduceMotion) {
+                withAnimation(.spring(response: 0.25, dampingFraction: 0.45)) {
+                    isPulsing = true
+                }
+                pulseTrigger &+= 1
             }
             onCheer()
-            Task { @MainActor in
-                try? await Task.sleep(for: .milliseconds(220))
-                withAnimation(.easeOut(duration: 0.18)) {
-                    isPulsing = false
-                }
-            }
         } label: {
             HStack(spacing: 8) {
                 Text("👏 Поддержать")
@@ -160,6 +161,14 @@ struct FriendStorySheetView: View {
             .scaleEffect(isPulsing ? 1.04 : 1.0)
         }
         .buttonStyle(.plain)
+        .task(id: pulseTrigger) {
+            guard pulseTrigger > 0 else { return }
+            try? await Task.sleep(for: .milliseconds(220))
+            guard !Task.isCancelled else { return }
+            withAnimation(AppMotion.fastFade(reduceMotion: reduceMotion)) {
+                isPulsing = false
+            }
+        }
     }
 }
 

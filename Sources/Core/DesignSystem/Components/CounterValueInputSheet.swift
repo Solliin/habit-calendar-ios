@@ -92,7 +92,7 @@ struct CounterValueInputSheet: View {
             try? await Task.sleep(for: .milliseconds(150))
             isInputFocused = true
         }
-        .presentationDetents([.medium])
+        .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
         .presentationBackground(surface.canvas)
         .presentationCornerRadius(28)

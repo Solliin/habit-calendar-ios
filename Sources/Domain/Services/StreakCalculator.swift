@@ -67,7 +67,9 @@ struct StreakCalculator: Sendable {
                 }
             }
 
-            cursor = calendarEngine.addingDays(1, to: cursor)
+            let nextCursor = calendarEngine.addingDays(1, to: cursor)
+            guard nextCursor > cursor else { break }
+            cursor = nextCursor
         }
 
         return HabitStreakSummary(current: running, best: best, unit: .days)
@@ -113,7 +115,9 @@ struct StreakCalculator: Sendable {
                 running = 0
             }
 
-            weekStart = calendarEngine.addingDays(7, to: weekStart)
+            let nextWeekStart = calendarEngine.addingDays(7, to: weekStart)
+            guard nextWeekStart > weekStart else { break }
+            weekStart = nextWeekStart
         }
 
         return HabitStreakSummary(current: running, best: best, unit: .weeks)

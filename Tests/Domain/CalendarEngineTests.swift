@@ -26,6 +26,54 @@ final class CalendarEngineTests: XCTestCase {
         XCTAssertEqual(engine.daysInMonth(year: 2026, month: 10), 31)
     }
 
+    func testPureIntegerCivilDateMathMatchesFoundationAcrossCenturyAndLeapBoundaries() {
+        var reference = Calendar(identifier: .gregorian)
+        reference.timeZone = TimeZone(secondsFromGMT: 0)!
+        reference.firstWeekday = 2
+        reference.minimumDaysInFirstWeek = 4
+
+        XCTAssertNil(DayKey.validated(year: 1900, month: 2, day: 29))
+        XCTAssertNil(DayKey.validated(year: 2100, month: 2, day: 29))
+        XCTAssertEqual(DayKey.validated(year: 2000, month: 2, day: 29), DayKey(year: 2000, month: 2, day: 29))
+        XCTAssertEqual(DayKey.validated(year: 2024, month: 2, day: 29), DayKey(year: 2024, month: 2, day: 29))
+
+        func referenceDayKey(for date: Date) -> DayKey {
+            let components = reference.dateComponents([.year, .month, .day], from: date)
+            return DayKey(year: components.year!, month: components.month!, day: components.day!)
+        }
+
+        let days = [
+            DayKey(year: 1900, month: 2, day: 28),
+            DayKey(year: 2000, month: 2, day: 29),
+            DayKey(year: 2024, month: 2, day: 29),
+            DayKey(year: 2026, month: 10, day: 21),
+            DayKey(year: 2100, month: 2, day: 28)
+        ]
+        for day in days {
+            let date = reference.date(from: DateComponents(
+                year: day.year, month: day.month, day: day.day, hour: 12
+            ))!
+            XCTAssertEqual(engine.weekday(for: day).rawValue, reference.component(.weekday, from: date), day.isoString)
+
+            for offset in [-1, 1, 365] {
+                let expected = reference.date(byAdding: .day, value: offset, to: date)!
+                XCTAssertEqual(engine.addingDays(offset, to: day), referenceDayKey(for: expected), "\(day.isoString), days: \(offset)")
+            }
+
+            XCTAssertEqual(engine.daysInMonth(year: day.year, month: day.month), reference.range(of: .day, in: .month, for: date)!.count, day.isoString)
+            let weekStart = reference.dateInterval(of: .weekOfYear, for: date)!.start
+            XCTAssertEqual(engine.startOfWeek(containing: day), referenceDayKey(for: weekStart), day.isoString)
+
+            for offset in [-13, -1, 1, 13] {
+                let expected = reference.date(byAdding: .month, value: offset, to: date)!
+                let components = reference.dateComponents([.year, .month], from: expected)
+                let shifted = engine.shiftMonth(year: day.year, month: day.month, by: offset)
+                XCTAssertEqual(shifted.year, components.year, "\(day.isoString), months: \(offset)")
+                XCTAssertEqual(shifted.month, components.month, "\(day.isoString), months: \(offset)")
+            }
+        }
+    }
+
     func testShiftMonthAcrossYearBoundaries() {
         let prev = engine.shiftMonth(year: 2026, month: 1, by: -1)
         XCTAssertEqual(prev.year, 2025)

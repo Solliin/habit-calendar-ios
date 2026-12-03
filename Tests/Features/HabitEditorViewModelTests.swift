@@ -332,6 +332,45 @@ final class HabitEditorViewModelTests: XCTestCase {
         XCTAssertEqual(HabitEditorViewModel.sanitizeEmojiInput("   ", fallback: "💪"), "")
     }
 
+    func testSanitizeEmojiInputNeverReturnsNonEmojiFallbackAndAcceptsVariationSelectorEmojis() {
+        XCTAssertEqual(HabitEditorViewModel.sanitizeEmojiInput("abc", fallback: "abc"), "")
+        XCTAssertEqual(HabitEditorViewModel.sanitizeEmojiInput("123", fallback: "xyz"), "")
+        XCTAssertEqual(HabitEditorViewModel.sanitizeEmojiInput("☀️", fallback: "💪"), "☀️")
+        XCTAssertEqual(HabitEditorViewModel.sanitizeEmojiInput("1️⃣", fallback: "💪"), "1️⃣")
+    }
+
+    func testEditAndDeleteHabitSyncsSocialCircleMetadataAndRemoval() async throws {
+        let context = try makeTestContext()
+        let habit = Habit(
+            title: "Зарядка", emoji: "💪", theme: .amber, createdAt: context.referenceDay
+        )
+        try context.repository.saveHabit(habit)
+        let originalCircle = try context.appContainer.socialRepository.createCircle(for: habit)
+        defer { try? context.appContainer.socialRepository.removeCircle(for: habit.id) }
+
+        let viewModel = HabitEditorViewModel(mode: .edit(habit), container: context.appContainer)
+        viewModel.title = "Утренняя пробежка"
+        viewModel.emoji = "🏃"
+        let saved = await viewModel.save()
+        XCTAssertTrue(saved)
+        XCTAssertNil(viewModel.validationError)
+
+        let updatedHabit = try XCTUnwrap(try context.repository.fetchHabit(id: habit.id))
+        XCTAssertEqual(updatedHabit.title, viewModel.title)
+        XCTAssertEqual(updatedHabit.emoji, viewModel.emoji)
+        let updatedCircle = try XCTUnwrap(try context.appContainer.socialRepository.circle(for: habit.id))
+        XCTAssertEqual(updatedCircle.id, originalCircle.id)
+        XCTAssertEqual(updatedCircle.habitTitle, viewModel.title)
+        XCTAssertEqual(updatedCircle.habitEmoji, viewModel.emoji)
+
+        let deleteViewModel = HabitEditorViewModel(mode: .edit(updatedHabit), container: context.appContainer)
+        let deleted = await deleteViewModel.deleteHabit()
+        XCTAssertTrue(deleted)
+        XCTAssertNil(deleteViewModel.validationError)
+        XCTAssertNil(try context.repository.fetchHabit(id: habit.id))
+        XCTAssertNil(try context.appContainer.socialRepository.circle(for: habit.id))
+    }
+
     func testRefreshNotificationStatusUpdatesStatusAndClearsDeniedAlertWhenAuthorized() async throws {
         let context = try makeTestContext()
         let viewModel = HabitEditorViewModel(mode: .create, container: context.appContainer)

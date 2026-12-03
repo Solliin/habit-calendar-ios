@@ -43,6 +43,7 @@ struct FriendsStoriesStripView: View {
                         .monospacedDigit()
                 }
             }
+            .padding(.horizontal, 16)
 
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(alignment: .top, spacing: 14) {
@@ -52,6 +53,7 @@ struct FriendsStoriesStripView: View {
 
                     inviteFriendOrbButton
                 }
+                .padding(.horizontal, 16)
                 .padding(.vertical, 4)
             }
         }
@@ -66,7 +68,7 @@ struct FriendsStoriesStripView: View {
                     Text(story.avatarEmoji)
                         .font(.system(size: 24))
                         .frame(width: 52, height: 52)
-                        .liquidGlassCircle(colorScheme: colorScheme)
+                        .liquidGlassCircle(colorScheme: colorScheme, useMaterial: false)
                         .overlay(
                             Circle()
                                 .stroke(
@@ -110,7 +112,7 @@ struct FriendsStoriesStripView: View {
                     .font(.system(size: 18, weight: .semibold))
                     .foregroundStyle(surface.warmAccent)
                     .frame(width: 52, height: 52)
-                    .liquidGlassCircle(colorScheme: colorScheme)
+                    .liquidGlassCircle(colorScheme: colorScheme, useMaterial: false)
 
                 Text("+ Друг")
                     .font(.system(.caption2, design: .rounded, weight: .semibold))

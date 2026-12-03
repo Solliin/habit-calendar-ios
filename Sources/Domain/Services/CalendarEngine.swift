@@ -46,18 +46,33 @@ struct CalendarEngine: Sendable {
         return calendar.date(from: components) ?? Date()
     }
 
+    private var usesGregorianCalendar: Bool {
+        calendar.identifier == .gregorian
+    }
+
     func weekday(for dayKey: DayKey) -> Weekday {
+        if usesGregorianCalendar {
+            let mondayBasedIndex = ((dayKey.epochDays + 3) % 7 + 7) % 7
+            let rawWeekday = ((mondayBasedIndex + 1) % 7) + 1
+            return Weekday(rawValue: rawWeekday) ?? .monday
+        }
         let raw = calendar.component(.weekday, from: noonDate(for: dayKey))
         return Weekday(rawValue: raw) ?? .monday
     }
 
     func addingDays(_ offset: Int, to dayKey: DayKey) -> DayKey {
+        if usesGregorianCalendar {
+            return DayKey.from(epochDays: dayKey.epochDays + offset)
+        }
         let base = noonDate(for: dayKey)
         let target = calendar.date(byAdding: .day, value: offset, to: base) ?? base
         return self.dayKey(for: target)
     }
 
     func daysInMonth(year: Int, month: Int) -> Int {
+        if usesGregorianCalendar {
+            return DayKey.daysInMonth(year: year, month: month)
+        }
         let first = noonDate(for: DayKey(year: year, month: month, day: 1))
         return calendar.range(of: .day, in: .month, for: first)?.count ?? 30
     }
@@ -74,17 +89,31 @@ struct CalendarEngine: Sendable {
 
     func trailingDays(endingAt endDay: DayKey, count: Int) -> [DayKey] {
         guard count > 0 else { return [] }
+        if usesGregorianCalendar {
+            let endEpoch = endDay.epochDays
+            return ((endEpoch - count + 1)...endEpoch).map(DayKey.from(epochDays:))
+        }
         return (0..<count).reversed().map { offset in
             addingDays(-offset, to: endDay)
         }
     }
 
     func startOfWeek(containing dayKey: DayKey) -> DayKey {
+        if usesGregorianCalendar {
+            let mondayIndex = ((dayKey.epochDays + 3) % 7 + 7) % 7
+            return DayKey.from(epochDays: dayKey.epochDays - mondayIndex)
+        }
         let offset = -weekday(for: dayKey).mondayBasedIndex
         return addingDays(offset, to: dayKey)
     }
 
     func shiftMonth(year: Int, month: Int, by delta: Int) -> (year: Int, month: Int) {
+        if usesGregorianCalendar {
+            let totalMonths = year * 12 + (month - 1) + delta
+            let targetYear = totalMonths >= 0 ? totalMonths / 12 : (totalMonths - 11) / 12
+            let targetMonth = ((totalMonths % 12) + 12) % 12 + 1
+            return (targetYear, targetMonth)
+        }
         let first = noonDate(for: DayKey(year: year, month: month, day: 1))
         let shifted = calendar.date(byAdding: .month, value: delta, to: first) ?? first
         let key = dayKey(for: shifted)

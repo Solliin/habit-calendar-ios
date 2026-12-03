@@ -149,6 +149,69 @@ final class HabitsListViewModelTests: XCTestCase {
         XCTAssertNil(card.counterProgressText)
     }
 
+    func testIncrementalSingleHabitReloadUpdatesOnlyTargetedCardAndPreservesOthers() throws {
+        let (container, viewModel, _, _, today) = try makeSUT()
+        let habitA = Habit(
+            title: "Exercise",
+            emoji: "💪",
+            theme: .amber,
+            goalType: .binary,
+            schedule: .daily,
+            createdAt: today,
+            sortOrder: 0
+        )
+        let habitB = Habit(
+            title: "Water",
+            emoji: "💧",
+            theme: .mint,
+            goalType: .counter(target: 5, unit: ""),
+            schedule: .daily,
+            createdAt: today,
+            sortOrder: 1
+        )
+        try container.repository.saveHabit(habitA)
+        try container.repository.saveHabit(habitB)
+        viewModel.load()
+        XCTAssertNil(viewModel.errorMessage)
+        XCTAssertEqual(viewModel.cards.map(\.id), [habitA.id, habitB.id])
+        let cardBInitial = try XCTUnwrap(viewModel.cards.first { $0.id == habitB.id })
+        let revision0 = container.dataRevision
+
+        viewModel.tapDay(habitID: habitA.id, dayKey: today)
+        XCTAssertEqual(container.dataRevision, revision0 + 1)
+        let cardACompleted = try XCTUnwrap(viewModel.cards.first { $0.id == habitA.id })
+        XCTAssertEqual(cardACompleted.todayValue, 1)
+        XCTAssertTrue(cardACompleted.isCompletedToday)
+        XCTAssertEqual(viewModel.cards.first { $0.id == habitB.id }, cardBInitial)
+
+        viewModel.adjustTodayCounter(habitID: habitB.id, delta: 2)
+        XCTAssertEqual(container.dataRevision, revision0 + 2)
+        let cardBUpdated = try XCTUnwrap(viewModel.cards.first { $0.id == habitB.id })
+        XCTAssertEqual(cardBUpdated.todayValue, 2)
+        XCTAssertEqual(cardBUpdated.counterProgressText, "2 / 5")
+        XCTAssertFalse(cardBUpdated.isCompletedToday)
+        XCTAssertEqual(cardBUpdated.habit, cardBInitial.habit)
+        XCTAssertEqual(viewModel.cards.first { $0.id == habitA.id }, cardACompleted)
+
+        viewModel.tapDay(habitID: habitA.id, dayKey: today)
+        XCTAssertEqual(container.dataRevision, revision0 + 3)
+        let cardAUnchecked = try XCTUnwrap(viewModel.cards.first { $0.id == habitA.id })
+        XCTAssertEqual(cardAUnchecked.todayValue, 0)
+        XCTAssertFalse(cardAUnchecked.isCompletedToday)
+        XCTAssertEqual(viewModel.undoAction?.kind, .entryValue(habitID: habitA.id, dayKey: today, previousValue: 1))
+        XCTAssertEqual(viewModel.cards.first { $0.id == habitB.id }, cardBUpdated)
+
+        viewModel.performUndo()
+        XCTAssertEqual(container.dataRevision, revision0 + 4)
+        XCTAssertEqual(viewModel.cards.first { $0.id == habitA.id }, cardACompleted)
+        XCTAssertEqual(viewModel.cards.first { $0.id == habitB.id }, cardBUpdated)
+        XCTAssertEqual(viewModel.cards.map(\.id), [habitA.id, habitB.id])
+        XCTAssertNil(viewModel.undoAction)
+        XCTAssertNil(viewModel.errorMessage)
+        XCTAssertEqual(try container.repository.fetchEntries(for: habitA.id).first { $0.dayKey == today }?.value, 1)
+        XCTAssertEqual(try container.repository.fetchEntries(for: habitB.id).first { $0.dayKey == today }?.value, 2)
+    }
+
     func testTapDayTogglesBinaryHabitAndIgnoresFutureDays() throws {
         let (container, viewModel, _, _, today) = try makeSUT()
         let habit = Habit(

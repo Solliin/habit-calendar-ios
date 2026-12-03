@@ -4,6 +4,7 @@ import SwiftUI
 /// с навигацией стрелками и горизонтальным свайпом.
 struct MonthCalendarGridView: View {
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var dragOffset: CGFloat = 0
 
     let summary: HabitMonthSummary
@@ -17,10 +18,6 @@ struct MonthCalendarGridView: View {
     let onSwipeMonth: ((CGFloat) -> Void)?
     let onTapDay: (DayKey) -> Void
 
-    private let gridColumns = Array(
-        repeating: GridItem(.flexible(), spacing: 4),
-        count: 7
-    )
     private let cellHeight: CGFloat = 44
     private static let maxDragFeedbackOffset: CGFloat = 18
 
@@ -65,6 +62,9 @@ struct MonthCalendarGridView: View {
     }
 
     private var monthTransition: AnyTransition {
+        guard AppMotion.shouldAnimate(reduceMotion: reduceMotion) else {
+            return .opacity
+        }
         let insertionEdge: Edge = navigationDirection == .forward ? .trailing : .leading
         let removalEdge: Edge = navigationDirection == .forward ? .leading : .trailing
         return .asymmetric(
@@ -83,6 +83,7 @@ struct MonthCalendarGridView: View {
 
             ZStack {
                 daysGrid
+                    .compositingGroup()
                     .id(monthKey)
                     .transition(monthTransition)
                     .offset(x: dragOffset)
@@ -91,24 +92,26 @@ struct MonthCalendarGridView: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 18)
-        .background(
+        .background {
             RoundedRectangle(cornerRadius: 24, style: .continuous)
                 .fill(surface.surface)
-        )
+                .shadow(
+                    color: Color.black.opacity(colorScheme == .dark ? 0.22 : 0.045),
+                    radius: colorScheme == .dark ? 14 : 16,
+                    x: 0,
+                    y: colorScheme == .dark ? 6 : 8
+                )
+        }
         .overlay(
             RoundedRectangle(cornerRadius: 24, style: .continuous)
                 .stroke(surface.divider, lineWidth: 1)
         )
-        .shadow(
-            color: Color.black.opacity(colorScheme == .dark ? 0.22 : 0.045),
-            radius: colorScheme == .dark ? 14 : 16,
-            x: 0,
-            y: colorScheme == .dark ? 6 : 8
-        )
         .contentShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
         .simultaneousGesture(horizontalMonthSwipeGesture, including: supportsMonthSwipe ? .all : .none)
-        .animation(.spring(response: 0.26, dampingFraction: 0.85), value: selectedDay)
-        .animation(.spring(response: 0.34, dampingFraction: 0.86), value: monthKey)
+        .animation(
+            AppMotion.snappy(reduceMotion: reduceMotion, duration: 0.20),
+            value: selectedDay
+        )
     }
 
     // MARK: - Subviews
@@ -121,7 +124,7 @@ struct MonthCalendarGridView: View {
                     .foregroundStyle(surface.primaryText)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
-                    .contentTransition(.numericText())
+                    .conditionalNumericTransition(reduceMotion: reduceMotion)
             }
 
             Spacer(minLength: 8)
@@ -130,7 +133,7 @@ struct MonthCalendarGridView: View {
                 HStack(spacing: 8) {
                     if let onPreviousMonth {
                         Button {
-                            withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) {
+                            withAnimation(AppMotion.spring(reduceMotion: reduceMotion, response: 0.30, dampingFraction: 0.88)) {
                                 onPreviousMonth()
                             }
                         } label: {
@@ -150,7 +153,7 @@ struct MonthCalendarGridView: View {
 
                     if let onNextMonth {
                         Button {
-                            withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) {
+                            withAnimation(AppMotion.spring(reduceMotion: reduceMotion, response: 0.30, dampingFraction: 0.88)) {
                                 onNextMonth()
                             }
                         } label: {
@@ -176,7 +179,7 @@ struct MonthCalendarGridView: View {
     }
 
     private var weekdayHeaderRow: some View {
-        LazyVGrid(columns: gridColumns, spacing: 8) {
+        HStack(spacing: 4) {
             ForEach(Weekday.mondayFirstOrder) { weekday in
                 Text(weekday.shortTitle)
                     .font(.system(.caption, design: .rounded, weight: .medium))
@@ -189,15 +192,25 @@ struct MonthCalendarGridView: View {
     }
 
     private var daysGrid: some View {
-        LazyVGrid(columns: gridColumns, spacing: 8) {
-            ForEach(0..<max(0, summary.leadingEmptySlots), id: \.self) { _ in
-                Color.clear
-                    .frame(height: cellHeight)
-                    .accessibilityHidden(true)
-            }
+        let leadingEmpty = max(0, summary.leadingEmptySlots)
+        let totalSlots = leadingEmpty + summary.days.count
+        let weekCount = max(1, (totalSlots + 6) / 7)
 
-            ForEach(summary.days) { day in
-                dayCell(for: day)
+        return VStack(spacing: 8) {
+            ForEach(0..<weekCount, id: \.self) { weekIndex in
+                HStack(spacing: 4) {
+                    ForEach(0..<7, id: \.self) { colIndex in
+                        let slot = weekIndex * 7 + colIndex
+                        let dayIndex = slot - leadingEmpty
+                        if dayIndex >= 0 && dayIndex < summary.days.count {
+                            dayCell(for: summary.days[dayIndex])
+                        } else {
+                            Color.clear
+                                .frame(maxWidth: .infinity, minHeight: cellHeight, maxHeight: cellHeight)
+                                .accessibilityHidden(true)
+                        }
+                    }
+                }
             }
         }
     }
@@ -209,9 +222,9 @@ struct MonthCalendarGridView: View {
             .onChanged { value in
                 let dx = value.translation.width
                 let dy = value.translation.height
-                guard abs(dx) > abs(dy) * 1.2 else {
+                guard abs(dx) > 14, abs(dx) > abs(dy) * 1.4 else {
                     if dragOffset != 0 {
-                        withAnimation(.interactiveSpring(response: 0.25, dampingFraction: 0.86)) {
+                        withAnimation(AppMotion.snappy(reduceMotion: reduceMotion, duration: 0.20)) {
                             dragOffset = 0
                         }
                     }
@@ -225,9 +238,10 @@ struct MonthCalendarGridView: View {
             .onEnded { value in
                 let dx = value.translation.width
                 let dy = value.translation.height
-                let isHorizontal = abs(dx) > abs(dy) * 1.2
+                let isHorizontal = abs(dx) > 14 && abs(dx) > abs(dy) * 1.4
+                guard dragOffset != 0 || isHorizontal else { return }
 
-                withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) {
+                withAnimation(AppMotion.spring(reduceMotion: reduceMotion, response: 0.30, dampingFraction: 0.88)) {
                     dragOffset = 0
                     guard isHorizontal else { return }
 
@@ -259,14 +273,15 @@ struct MonthCalendarGridView: View {
                     isScheduled: day.isScheduled,
                     isFuture: day.isFuture,
                     palette: palette,
-                    diameter: 35,
+                    diameter: 33,
                     showsCheckmarkWhenCompleted: false
                 )
+                .equatable()
 
                 if isSelected {
                     Circle()
                         .stroke(palette.accent, lineWidth: 2.2)
-                        .frame(width: 41, height: 41)
+                        .frame(width: 39, height: 39)
                 }
             }
             .frame(maxWidth: .infinity, minHeight: cellHeight)

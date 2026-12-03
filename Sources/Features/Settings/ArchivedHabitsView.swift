@@ -23,14 +23,16 @@ struct ArchivedHabitsView: View {
     }
 
     var body: some View {
-        ZStack {
-            WarmAmbientBackground(colorScheme: colorScheme)
-
+        Group {
             if viewModel.archivedHabits.isEmpty {
                 emptyState
             } else {
                 archivedList
             }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background {
+            WarmAmbientBackground(colorScheme: colorScheme)
         }
         .navigationTitle("Архив")
         .navigationBarTitleDisplayMode(.inline)

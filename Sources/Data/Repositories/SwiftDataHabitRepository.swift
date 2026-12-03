@@ -27,6 +27,7 @@ final class SwiftDataHabitRepository: HabitRepositoryProtocol, HabitBackupManagi
     init(container: ModelContainer) {
         self.container = container
         self.context = ModelContext(container)
+        self.context.autosaveEnabled = false
     }
 
     func fetchHabits(includeArchived: Bool) throws -> [Habit] {

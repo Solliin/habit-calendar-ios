@@ -235,6 +235,74 @@ final class ProAndSocialFlowTests: XCTestCase {
         XCTAssertFalse(clearedReload.isPro)
     }
 
+    func testDefaultIsProStartsProAndSupportsFreeDebugOverride() throws {
+        let defaults = try makeDefaults()
+        let manager = StoreKitSubscriptionManager(
+            userDefaults: defaults, listenForUpdates: false, defaultIsPro: true
+        )
+        XCTAssertTrue(manager.isPro)
+        XCTAssertEqual(manager.activePlanTitle, "Pro")
+        XCTAssertNil(manager.debugOverridePro)
+
+        manager.setDebugOverridePro(false)
+        XCTAssertFalse(manager.isPro)
+        XCTAssertNil(manager.activePlanTitle)
+        XCTAssertEqual(manager.debugOverridePro, false)
+        let disabledReload = StoreKitSubscriptionManager(
+            userDefaults: defaults, listenForUpdates: false, defaultIsPro: true
+        )
+        XCTAssertFalse(disabledReload.isPro)
+        XCTAssertNil(disabledReload.activePlanTitle)
+        XCTAssertEqual(disabledReload.debugOverridePro, false)
+
+        manager.setDebugOverridePro(nil)
+        XCTAssertTrue(manager.isPro)
+        XCTAssertEqual(manager.activePlanTitle, "Pro")
+        XCTAssertNil(manager.debugOverridePro)
+        let clearedReload = StoreKitSubscriptionManager(
+            userDefaults: defaults, listenForUpdates: false, defaultIsPro: true
+        )
+        XCTAssertTrue(clearedReload.isPro)
+        XCTAssertEqual(clearedReload.activePlanTitle, "Pro")
+        XCTAssertNil(clearedReload.debugOverridePro)
+    }
+
+    func testHybridAIInsightsCacheInvalidatesWhen7DayOrRhythmScoreChanges() async throws {
+        let defaults = try makeDefaults()
+        let payload1 = AIAnalyticsPayload(
+            referenceDay: today,
+            activeHabitsCount: 2,
+            overall30DaysPercent: 60,
+            overall7DaysPercent: 40,
+            rhythmScore: 51,
+            habitSnapshots: [],
+            weekdaySnapshots: [],
+            correlations: [],
+            slipRisk: nil
+        )
+        let payload2 = AIAnalyticsPayload(
+            referenceDay: today,
+            activeHabitsCount: 2,
+            overall30DaysPercent: 60,
+            overall7DaysPercent: 80,
+            rhythmScore: 69,
+            habitSnapshots: [],
+            weekdaySnapshots: [],
+            correlations: [],
+            slipRisk: nil
+        )
+        let service = HybridAIInsightsService(
+            userDefaults: defaults, cacheKey: "test_ai_cache_\(UUID().uuidString)"
+        )
+
+        let firstReport = try await service.fetchWeeklyReport(payload: payload1, forceRefresh: false)
+        let secondReport = try await service.fetchWeeklyReport(payload: payload2, forceRefresh: false)
+
+        XCTAssertEqual(firstReport.rhythmScore, payload1.rhythmScore)
+        XCTAssertEqual(secondReport.rhythmScore, payload2.rhythmScore)
+        XCTAssertNotEqual(secondReport.rhythmScore, firstReport.rhythmScore)
+    }
+
     func testPaywallJoinRoutesAndPendingInviteConsumption() throws {
         let router = AppRouter()
         XCTAssertNil(router.activeSheet)

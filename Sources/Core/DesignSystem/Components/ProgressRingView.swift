@@ -1,14 +1,23 @@
 import SwiftUI
 
 /// Деликатное тонкое анимированное кольцо прогресса в стиле Warm Soft Minimalism.
-struct ProgressRingView: View {
+struct ProgressRingView: View, Equatable {
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     let progress: Double
     let lineWidth: CGFloat
     let accentColor: Color
     let size: CGFloat
     private let customTrackColor: Color?
+
+    static func == (lhs: ProgressRingView, rhs: ProgressRingView) -> Bool {
+        lhs.progress == rhs.progress
+            && lhs.lineWidth == rhs.lineWidth
+            && lhs.accentColor == rhs.accentColor
+            && lhs.size == rhs.size
+            && lhs.customTrackColor == rhs.customTrackColor
+    }
 
     init(
         progress: Double,
@@ -48,7 +57,10 @@ struct ProgressRingView: View {
                 .opacity(clampedProgress > 0 ? 1 : 0)
         }
         .frame(width: size, height: size)
-        .animation(.spring(response: 0.45, dampingFraction: 0.85), value: clampedProgress)
+        .animation(
+            AppMotion.spring(reduceMotion: reduceMotion, response: 0.40, dampingFraction: 0.86),
+            value: clampedProgress
+        )
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Прогресс")
         .accessibilityValue("\(Int((clampedProgress * 100).rounded()))%")

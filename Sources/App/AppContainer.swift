@@ -153,6 +153,26 @@ final class AppContainer {
         )
         if let habits = try? repository.fetchHabits(includeArchived: false) {
             try? socialRepository.seedDemoCircleIfNeeded(for: habits)
+            let today = todayDayKey
+            for habit in habits {
+                guard (try? socialRepository.circle(for: habit.id)) != nil else { continue }
+                let entries = (try? repository.fetchEntries(for: habit.id)) ?? []
+                let entriesByDay = Dictionary(
+                    entries.map { ($0.dayKey, max(0, $0.value)) },
+                    uniquingKeysWith: { max($0, $1) }
+                )
+                let streak = streakCalculator.calculate(
+                    habit: habit,
+                    entriesByDay: entriesByDay,
+                    referenceDay: today
+                )
+                let todayValue = entriesByDay[today] ?? 0
+                try? socialRepository.syncLocalCheckIn(
+                    habitID: habit.id,
+                    completedToday: habit.goalType.isCompleted(value: todayValue),
+                    streakDays: streak.comparableDays
+                )
+            }
         }
     }
 
@@ -190,9 +210,15 @@ final class AppContainer {
         }
 
         let repo = SwiftDataHabitRepository(container: container)
+        let subscriptionManager = StoreKitSubscriptionManager(
+            userDefaults: .standard,
+            listenForUpdates: false,
+            defaultIsPro: true
+        )
         let appContainer = AppContainer(
             modelContainer: container,
             swiftDataRepository: repo,
+            subscriptionManager: subscriptionManager,
             isUsingInMemoryFallback: isUsingInMemoryFallback,
             storageFallbackMessage: storageFallbackMessage
         )

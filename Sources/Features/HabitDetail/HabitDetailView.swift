@@ -4,13 +4,29 @@ import UIKit
 /// Детальный экран привычки с месячным календарём, прогрессом, серией и редактированием отметок.
 @MainActor
 struct HabitDetailView: View {
+    private enum DetailSheet: Identifiable {
+        case edit(Habit)
+        case counterInput
+        case paywall
+
+        var id: String {
+            switch self {
+            case .edit(let habit):
+                return "edit-\(habit.id.uuidString)"
+            case .counterInput:
+                return "counter-input"
+            case .paywall:
+                return "paywall"
+            }
+        }
+    }
+
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var viewModel: HabitDetailViewModel
-    @State private var editingHabit: Habit?
-    @State private var isShowingCounterInput = false
-    @State private var isShowingPaywall = false
+    @State private var activeSheet: DetailSheet?
     @State private var didCopyInviteCode = false
     @State private var shouldDismissAfterEdit = false
 
@@ -28,62 +44,61 @@ struct HabitDetailView: View {
         let surface = AppSurfacePalette.resolve(colorScheme: colorScheme)
         let isCounter = viewModel.habit?.goalType.isCounter == true
 
-        ZStack {
-            WarmAmbientBackground(colorScheme: colorScheme, tint: palette.detailBackground)
+        ScrollView(.vertical, showsIndicators: false) {
+            VStack(spacing: 18) {
+                topBar(surface: surface)
 
-            ScrollView(.vertical, showsIndicators: false) {
-                VStack(spacing: 18) {
-                    topBar(surface: surface)
+                if viewModel.hasLoaded && viewModel.habit == nil {
+                    EmptyStateView(
+                        title: "Привычка не найдена",
+                        subtitle: "Возможно, она была удалена или перенесена.",
+                        systemImage: "calendar.badge.exclamationmark"
+                    )
+                    .padding(.top, 24)
+                } else {
+                    habitHeader(surface: surface)
 
-                    if viewModel.hasLoaded && viewModel.habit == nil {
-                        EmptyStateView(
-                            title: "Привычка не найдена",
-                            subtitle: "Возможно, она была удалена или перенесена.",
-                            systemImage: "calendar.badge.exclamationmark"
+                    if let summary = viewModel.monthSummary {
+                        MonthCalendarGridView(
+                            summary: summary,
+                            palette: palette,
+                            selectedDay: isCounter ? viewModel.activeSelectedDay : nil,
+                            monthTitle: viewModel.monthTitle,
+                            canGoNextMonth: viewModel.canGoNextMonth,
+                            navigationDirection: viewModel.lastMonthDirection,
+                            onPreviousMonth: {
+                                viewModel.previousMonth()
+                            },
+                            onNextMonth: {
+                                viewModel.nextMonth()
+                            },
+                            onSwipeMonth: { translationWidth in
+                                _ = viewModel.handleMonthSwipe(translationWidth: translationWidth)
+                            },
+                            onTapDay: { dayKey in
+                                viewModel.handleDayTap(dayKey)
+                            }
                         )
-                        .padding(.top, 24)
-                    } else {
-                        habitHeader(surface: surface)
-
-                        if let summary = viewModel.monthSummary {
-                            MonthCalendarGridView(
-                                summary: summary,
-                                palette: palette,
-                                selectedDay: isCounter ? viewModel.activeSelectedDay : nil,
-                                monthTitle: viewModel.monthTitle,
-                                canGoNextMonth: viewModel.canGoNextMonth,
-                                navigationDirection: viewModel.lastMonthDirection,
-                                onPreviousMonth: {
-                                    viewModel.previousMonth()
-                                },
-                                onNextMonth: {
-                                    viewModel.nextMonth()
-                                },
-                                onSwipeMonth: { translationWidth in
-                                    _ = viewModel.handleMonthSwipe(translationWidth: translationWidth)
-                                },
-                                onTapDay: { dayKey in
-                                    viewModel.handleDayTap(dayKey)
-                                }
-                            )
-                        }
-
-                        statsRow(palette: palette, surface: surface)
-
-                        if isCounter {
-                            counterEditorSection(palette: palette, surface: surface)
-                        } else {
-                            bottomControlPill(palette: palette, surface: surface)
-                                .padding(.top, 2)
-                        }
-
-                        friendsCircleSection(palette: palette, surface: surface)
                     }
+
+                    statsRow(palette: palette, surface: surface)
+
+                    if isCounter {
+                        counterEditorSection(palette: palette, surface: surface)
+                    } else {
+                        bottomControlPill(palette: palette, surface: surface)
+                            .padding(.top, 2)
+                    }
+
+                    friendsCircleSection(palette: palette, surface: surface)
                 }
-                .padding(.horizontal, 16)
-                .padding(.top, 10)
-                .padding(.bottom, 28)
             }
+            .padding(.horizontal, 16)
+            .padding(.top, 10)
+            .padding(.bottom, 28)
+        }
+        .background {
+            WarmAmbientBackground(colorScheme: colorScheme, tint: palette.detailBackground)
         }
         .onAppear {
             viewModel.syncIfNeeded()
@@ -96,38 +111,41 @@ struct HabitDetailView: View {
                 viewModel.syncIfNeeded()
             }
         }
-        .sheet(item: $editingHabit, onDismiss: {
+        .sheet(item: $activeSheet, onDismiss: {
             if shouldDismissAfterEdit {
                 shouldDismissAfterEdit = false
                 dismiss()
             }
-        }) { habit in
-            HabitEditorView(
-                mode: .edit(habit),
-                container: container,
-                onDismissParentAfterDeleteOrArchive: {
-                    shouldDismissAfterEdit = true
-                }
-            )
-        }
-        .sheet(isPresented: $isShowingCounterInput) {
-            if let habit = viewModel.habit, case .counter(let target, let unit) = habit.goalType {
-                CounterValueInputSheet(
-                    title: habit.displayTitle,
-                    subtitle: viewModel.selectedDayHeaderText,
-                    currentValue: viewModel.selectedDayValue,
-                    targetValue: target,
-                    unit: unit,
-                    accentColor: palette.accent,
-                    onCommit: { newValue in
-                        viewModel.setSelectedDayValue(newValue)
+        }) { sheet in
+            switch sheet {
+            case .edit(let habit):
+                HabitEditorView(
+                    mode: .edit(habit),
+                    container: container,
+                    onDismissParentAfterDeleteOrArchive: {
+                        shouldDismissAfterEdit = true
                     }
                 )
-            }
-        }
-        .sheet(isPresented: $isShowingPaywall) {
-            PaywallView(trigger: .sharedCircles, container: container) {
-                _ = viewModel.createSharingCircle()
+
+            case .counterInput:
+                if let habit = viewModel.habit, case .counter(let target, let unit) = habit.goalType {
+                    CounterValueInputSheet(
+                        title: habit.displayTitle,
+                        subtitle: viewModel.selectedDayHeaderText,
+                        currentValue: viewModel.selectedDayValue,
+                        targetValue: target,
+                        unit: unit,
+                        accentColor: palette.accent,
+                        onCommit: { newValue in
+                            viewModel.setSelectedDayValue(newValue)
+                        }
+                    )
+                }
+
+            case .paywall:
+                PaywallView(trigger: .sharedCircles, container: container) {
+                    _ = viewModel.createSharingCircle()
+                }
             }
         }
         .alert("Ошибка", isPresented: isErrorPresented) {
@@ -158,7 +176,7 @@ struct HabitDetailView: View {
 
             Button {
                 if let habit = viewModel.habit {
-                    editingHabit = habit
+                    activeSheet = .edit(habit)
                 }
             } label: {
                 Image(systemName: "ellipsis")
@@ -240,7 +258,7 @@ struct HabitDetailView: View {
                     .foregroundStyle(surface.primaryText)
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)
-                    .contentTransition(.numericText())
+                    .conditionalNumericTransition(reduceMotion: reduceMotion)
 
                 Text(streakCaption)
                     .font(.system(.subheadline, design: .rounded, weight: .medium))
@@ -258,8 +276,8 @@ struct HabitDetailView: View {
                         .minimumScaleFactor(0.85)
                 }
             }
-            .frame(maxWidth: .infinity, minHeight: 152, alignment: .topLeading)
-            .padding(18)
+            .padding(16)
+            .frame(maxWidth: .infinity, minHeight: 148, maxHeight: .infinity, alignment: .topLeading)
             .liquidGlassCard(
                 cornerRadius: 24,
                 tint: palette.subCardBackground.opacity(colorScheme == .dark ? 0.78 : 0.80),
@@ -275,6 +293,7 @@ struct HabitDetailView: View {
                         accentColor: palette.accent,
                         size: 92
                     )
+                    .equatable()
 
                     Text("\(percent)%")
                         .font(.system(size: 22, weight: .bold, design: .rounded))
@@ -282,7 +301,7 @@ struct HabitDetailView: View {
                         .foregroundStyle(surface.primaryText)
                         .lineLimit(1)
                         .minimumScaleFactor(0.75)
-                        .contentTransition(.numericText())
+                        .conditionalNumericTransition(reduceMotion: reduceMotion)
                 }
 
                 Text("за месяц")
@@ -291,9 +310,8 @@ struct HabitDetailView: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.85)
             }
-            .frame(maxWidth: .infinity, minHeight: 152)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 16)
+            .padding(16)
+            .frame(maxWidth: .infinity, minHeight: 148, maxHeight: .infinity, alignment: .center)
             .liquidGlassCard(
                 cornerRadius: 24,
                 tint: palette.subCardBackground.opacity(colorScheme == .dark ? 0.78 : 0.80),
@@ -303,6 +321,7 @@ struct HabitDetailView: View {
             .accessibilityLabel("Прогресс за месяц")
             .accessibilityValue("\(percent)%, \(fractionText)")
         }
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     private func counterEditorSection(palette: HabitPalette, surface: AppSurfacePalette) -> some View {
@@ -323,7 +342,7 @@ struct HabitDetailView: View {
 
                         if let counterText = viewModel.selectedDayCounterText {
                             Button {
-                                isShowingCounterInput = true
+                                activeSheet = .counterInput
                             } label: {
                                 HStack(spacing: 6) {
                                     Text(counterText)
@@ -334,7 +353,7 @@ struct HabitDetailView: View {
                                         )
                                         .lineLimit(1)
                                         .minimumScaleFactor(0.75)
-                                        .contentTransition(.numericText())
+                                        .conditionalNumericTransition(reduceMotion: reduceMotion)
 
                                     Image(systemName: "pencil")
                                         .font(.system(size: 12, weight: .semibold))
@@ -510,7 +529,7 @@ struct HabitDetailView: View {
                 .foregroundStyle(viewModel.todayValue > 0 ? palette.accent : surface.secondaryText)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
-                .contentTransition(.numericText())
+                .conditionalNumericTransition(reduceMotion: reduceMotion)
 
             Divider()
                 .frame(height: 18)
@@ -549,8 +568,21 @@ struct HabitDetailView: View {
                         .lineLimit(1)
                         .minimumScaleFactor(0.85)
 
-                    Spacer(minLength: 6)
+                    Spacer(minLength: 8)
 
+                    Text(circle.inviteCode)
+                        .font(.system(.caption, design: .monospaced, weight: .bold))
+                        .foregroundStyle(palette.accent)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(
+                            Capsule()
+                                .fill(accentPillFill)
+                        )
+                        .fixedSize(horizontal: true, vertical: false)
+                }
+
+                HStack(spacing: 10) {
                     Button {
                         UIPasteboard.general.string = circle.inviteCode
                         container.haptics.selectionChanged()
@@ -559,15 +591,15 @@ struct HabitDetailView: View {
                         }
                     } label: {
                         Label(
-                            didCopyInviteCode ? "Скопировано" : "Копировать \(circle.inviteCode)",
+                            didCopyInviteCode ? "Скопировано" : "Копировать код",
                             systemImage: didCopyInviteCode ? "checkmark" : "doc.on.doc"
                         )
                         .font(.system(.caption, design: .rounded, weight: .semibold))
                         .foregroundStyle(surface.primaryText)
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
+                        .frame(maxWidth: .infinity, minHeight: 38)
                         .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
                         .background(
                             Capsule()
                                 .fill(palette.subCardBackground.opacity(colorScheme == .dark ? 0.92 : 0.88))
@@ -589,8 +621,8 @@ struct HabitDetailView: View {
                             .foregroundStyle(palette.accent)
                             .lineLimit(1)
                             .minimumScaleFactor(0.8)
+                            .frame(maxWidth: .infinity, minHeight: 38)
                             .padding(.horizontal, 10)
-                            .padding(.vertical, 6)
                             .background(
                                 Capsule()
                                     .fill(accentPillFill)
@@ -643,7 +675,7 @@ struct HabitDetailView: View {
                     if container.subscriptionManager.isPro {
                         _ = viewModel.createSharingCircle()
                     } else {
-                        isShowingPaywall = true
+                        activeSheet = .paywall
                     }
                 } label: {
                     Label("Пригласить друзей", systemImage: "person.badge.plus")

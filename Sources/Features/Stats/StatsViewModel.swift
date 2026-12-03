@@ -9,6 +9,11 @@ final class StatsViewModel {
 
     var selectedPeriod: StatsPeriod = .month
     private(set) var summary: OverallStatsSummary?
+    private(set) var heatmapMatrix: [[HeatmapDayPoint?]] = Array(
+        repeating: Array(repeating: nil, count: 12),
+        count: 7
+    )
+    private(set) var heatmapAccessibilityLabels: [Int: String] = [:]
     private(set) var hasActiveHabits: Bool = false
     private(set) var aiReport: AIWeeklyReport?
     private(set) var isRefreshingAI: Bool = false
@@ -64,12 +69,15 @@ final class StatsViewModel {
                 }
             }
 
-            summary = container.overallStatsCalculator.calculate(
+            let computedSummary = container.overallStatsCalculator.calculate(
                 habits: habits,
                 entriesByHabit: entriesByHabit,
                 referenceDay: today,
                 periodDays: selectedPeriod.rawValue
             )
+            summary = computedSummary
+            heatmapMatrix = buildHeatmapMatrix(from: computedSummary.heatmapDays, referenceDay: today)
+            heatmapAccessibilityLabels = buildHeatmapAccessibilityLabels(from: computedSummary.heatmapDays)
 
             if habits.isEmpty {
                 latestPayload = nil
@@ -117,5 +125,51 @@ final class StatsViewModel {
                 errorMessage = error.localizedDescription
             }
         }
+    }
+
+    // MARK: - Heatmap Precomputation
+
+    private func buildHeatmapMatrix(
+        from points: [HeatmapDayPoint],
+        referenceDay: DayKey
+    ) -> [[HeatmapDayPoint?]] {
+        let resolvedReference = points.last?.dayKey ?? referenceDay
+        let currentWeekStart = container.calendarEngine.startOfWeek(containing: resolvedReference)
+        let firstWeekStart = container.calendarEngine.addingDays(-77, to: currentWeekStart)
+
+        let pointsByDay = Dictionary(
+            points.map { ($0.dayKey, $0) },
+            uniquingKeysWith: { _, latest in latest }
+        )
+
+        var rows = Array(repeating: Array<HeatmapDayPoint?>(repeating: nil, count: 12), count: 7)
+        for weekIndex in 0..<12 {
+            let weekStart = container.calendarEngine.addingDays(weekIndex * 7, to: firstWeekStart)
+            for weekdayIndex in 0..<7 {
+                let dayKey = container.calendarEngine.addingDays(weekdayIndex, to: weekStart)
+                if dayKey <= resolvedReference {
+                    rows[weekdayIndex][weekIndex] = pointsByDay[dayKey]
+                }
+            }
+        }
+        return rows
+    }
+
+    private func buildHeatmapAccessibilityLabels(from points: [HeatmapDayPoint]) -> [Int: String] {
+        var labels: [Int: String] = [:]
+        labels.reserveCapacity(points.count)
+        for point in points {
+            let dayLabel = container.calendarEngine.dayMonthTitle(for: point.dayKey)
+            let label: String
+            if point.scheduledCount > 0 {
+                label = "\(dayLabel): выполнено \(point.completedCount) из \(point.scheduledCount)"
+            } else if point.completedCount > 0 {
+                label = "\(dayLabel): выполнено \(point.completedCount)"
+            } else {
+                label = "\(dayLabel): нет отметок"
+            }
+            labels[point.id] = label
+        }
+        return labels
     }
 }

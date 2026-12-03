@@ -3,8 +3,14 @@ import SwiftUI
 /// Индикатор календарного дня в стиле Warm Soft Minimalism:
 /// заполненный акцентный круг с белой галочкой (или числом) для выполненных дней,
 /// мягкое приглушённое кольцо для невыполненных дней и тонкая дуга для частичного прогресса.
-struct DayCircleView: View {
+struct DayCircleView: View, Equatable {
+    private struct VisualAnimationState: Equatable {
+        let progress: Double
+        let isCompleted: Bool
+    }
+
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ScaledMetric(relativeTo: .caption) private var textScaleBase: CGFloat = 10
 
     let label: String
@@ -17,6 +23,19 @@ struct DayCircleView: View {
     let diameter: CGFloat
     let showsCheckmarkWhenCompleted: Bool
     private let customIncompleteTextColor: Color?
+
+    static func == (lhs: DayCircleView, rhs: DayCircleView) -> Bool {
+        lhs.label == rhs.label
+            && lhs.progress == rhs.progress
+            && lhs.isCompleted == rhs.isCompleted
+            && lhs.isToday == rhs.isToday
+            && lhs.isScheduled == rhs.isScheduled
+            && lhs.isFuture == rhs.isFuture
+            && lhs.palette == rhs.palette
+            && lhs.diameter == rhs.diameter
+            && lhs.showsCheckmarkWhenCompleted == rhs.showsCheckmarkWhenCompleted
+            && lhs.customIncompleteTextColor == rhs.customIncompleteTextColor
+    }
 
     init(
         label: String,
@@ -153,7 +172,11 @@ struct DayCircleView: View {
                 Image(systemName: "checkmark")
                     .font(.system(size: checkmarkSize, weight: .bold, design: .rounded))
                     .foregroundStyle(palette.accentContrastForeground)
-                    .transition(.scale(scale: 0.7).combined(with: .opacity))
+                    .transition(
+                        AppMotion.shouldAnimate(reduceMotion: reduceMotion)
+                            ? .scale(scale: 0.7).combined(with: .opacity)
+                            : .opacity
+                    )
             } else {
                 Text(label)
                     .font(.system(size: scaledFontSize, weight: .semibold, design: .rounded))
@@ -165,8 +188,10 @@ struct DayCircleView: View {
             }
         }
         .frame(width: diameter + 6, height: diameter + 6)
-        .animation(.spring(response: 0.3, dampingFraction: 0.82), value: clampedProgress)
-        .animation(.easeInOut(duration: 0.18), value: isCompleted)
+        .animation(
+            AppMotion.spring(reduceMotion: reduceMotion, response: 0.28, dampingFraction: 0.84),
+            value: VisualAnimationState(progress: clampedProgress, isCompleted: isCompleted)
+        )
     }
 }
 

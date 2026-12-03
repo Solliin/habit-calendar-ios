@@ -28,6 +28,7 @@ struct WarmAmbientBackground: View {
                 endRadius: 420
             )
         }
+        .allowsHitTesting(false)
         .ignoresSafeArea()
     }
 }
@@ -48,29 +49,30 @@ private struct LiquidGlassCapsuleModifier: ViewModifier {
         )
 
         content
-            .background(
+            .background {
                 Capsule()
                     .fill(.ultraThinMaterial)
                     .overlay(
                         Capsule()
                             .fill(surface.glassFill)
                     )
-            )
+                    .shadow(
+                        color: Color.black.opacity(colorScheme == .dark ? 0.36 : 0.08),
+                        radius: 18,
+                        x: 0,
+                        y: 8
+                    )
+            }
             .overlay(
                 Capsule()
                     .stroke(specularGradient, lineWidth: 1)
-            )
-            .shadow(
-                color: Color.black.opacity(colorScheme == .dark ? 0.36 : 0.08),
-                radius: 18,
-                x: 0,
-                y: 8
             )
     }
 }
 
 private struct LiquidGlassCircleModifier: ViewModifier {
     let colorScheme: ColorScheme
+    let useMaterial: Bool
 
     func body(content: Content) -> some View {
         let surface = AppSurfacePalette.resolve(colorScheme: colorScheme)
@@ -85,23 +87,38 @@ private struct LiquidGlassCircleModifier: ViewModifier {
         )
 
         content
-            .background(
-                Circle()
-                    .fill(.ultraThinMaterial)
-                    .overlay(
-                        Circle()
-                            .fill(surface.glassFill)
-                    )
-            )
+            .background {
+                if useMaterial {
+                    Circle()
+                        .fill(.ultraThinMaterial)
+                        .overlay(
+                            Circle()
+                                .fill(surface.glassFill)
+                        )
+                        .shadow(
+                            color: Color.black.opacity(colorScheme == .dark ? 0.34 : 0.08),
+                            radius: 14,
+                            x: 0,
+                            y: 6
+                        )
+                } else {
+                    Circle()
+                        .fill(surface.surface.opacity(colorScheme == .dark ? 0.90 : 0.94))
+                        .overlay(
+                            Circle()
+                                .fill(surface.glassFill)
+                        )
+                        .shadow(
+                            color: Color.black.opacity(colorScheme == .dark ? 0.26 : 0.06),
+                            radius: 10,
+                            x: 0,
+                            y: 4
+                        )
+                }
+            }
             .overlay(
                 Circle()
                     .stroke(specularGradient, lineWidth: 1)
-            )
-            .shadow(
-                color: Color.black.opacity(colorScheme == .dark ? 0.34 : 0.08),
-                radius: 14,
-                x: 0,
-                y: 6
             )
     }
 }
@@ -113,7 +130,7 @@ private struct LiquidGlassCardModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         let surface = AppSurfacePalette.resolve(colorScheme: colorScheme)
-        let cardFill = tint ?? surface.surface.opacity(colorScheme == .dark ? 0.74 : 0.80)
+        let baseFill = surface.surface.opacity(colorScheme == .dark ? 0.90 : 0.94)
         let specularGradient = LinearGradient(
             colors: [
                 surface.glassTopSpecular,
@@ -125,23 +142,25 @@ private struct LiquidGlassCardModifier: ViewModifier {
         )
 
         content
-            .background(
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .fill(.ultraThinMaterial)
-                    .overlay(
+            .background {
+                ZStack {
+                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                        .fill(baseFill)
+                        .shadow(
+                            color: Color.black.opacity(colorScheme == .dark ? 0.28 : 0.045),
+                            radius: 14,
+                            x: 0,
+                            y: 6
+                        )
+                    if let tint {
                         RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                            .fill(cardFill)
-                    )
-            )
+                            .fill(tint)
+                    }
+                }
+            }
             .overlay(
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                     .stroke(specularGradient, lineWidth: 1)
-            )
-            .shadow(
-                color: Color.black.opacity(colorScheme == .dark ? 0.28 : 0.045),
-                radius: 14,
-                x: 0,
-                y: 6
             )
     }
 }
@@ -184,23 +203,23 @@ private struct AIIridescentGlassCardModifier: ViewModifier {
         )
 
         content
-            .background(
+            .background {
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                     .fill(.ultraThinMaterial)
                     .overlay(
                         RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                             .fill(gradient)
                     )
-            )
+                    .shadow(
+                        color: surface.warmAccent.opacity(colorScheme == .dark ? 0.12 : 0.14),
+                        radius: 16,
+                        x: 0,
+                        y: 7
+                    )
+            }
             .overlay(
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                     .stroke(borderGradient, lineWidth: 1)
-            )
-            .shadow(
-                color: surface.warmAccent.opacity(colorScheme == .dark ? 0.12 : 0.14),
-                radius: 16,
-                x: 0,
-                y: 7
             )
     }
 }
@@ -210,8 +229,8 @@ extension View {
         modifier(LiquidGlassCapsuleModifier(colorScheme: colorScheme))
     }
 
-    func liquidGlassCircle(colorScheme: ColorScheme) -> some View {
-        modifier(LiquidGlassCircleModifier(colorScheme: colorScheme))
+    func liquidGlassCircle(colorScheme: ColorScheme, useMaterial: Bool = true) -> some View {
+        modifier(LiquidGlassCircleModifier(colorScheme: colorScheme, useMaterial: useMaterial))
     }
 
     func liquidGlassCard(

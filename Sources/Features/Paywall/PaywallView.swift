@@ -32,26 +32,25 @@ struct PaywallView: View {
     }
 
     var body: some View {
-        ZStack {
-            WarmAmbientBackground(colorScheme: colorScheme)
+        ScrollView(.vertical, showsIndicators: false) {
+            VStack(spacing: 22) {
+                topBar
+                heroSection
+                benefitsSection
+                plansSection
 
-            ScrollView(.vertical, showsIndicators: false) {
-                VStack(spacing: 22) {
-                    topBar
-                    heroSection
-                    benefitsSection
-                    plansSection
-
-                    if let errorMessage = container.subscriptionManager.errorMessage {
-                        errorBanner(errorMessage)
-                    }
-
-                    actionsSection
+                if let errorMessage = container.subscriptionManager.errorMessage {
+                    errorBanner(errorMessage)
                 }
-                .padding(.horizontal, 20)
-                .padding(.top, 14)
-                .padding(.bottom, 28)
+
+                actionsSection
             }
+            .padding(.horizontal, 20)
+            .padding(.top, 14)
+            .padding(.bottom, 28)
+        }
+        .background {
+            WarmAmbientBackground(colorScheme: colorScheme)
         }
         .onAppear {
             container.subscriptionManager.errorMessage = nil
@@ -197,6 +196,7 @@ struct PaywallView: View {
                 planCard(for: plan)
             }
         }
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     private func planCard(for plan: SubscriptionPlanKind) -> some View {
@@ -241,8 +241,8 @@ struct PaywallView: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.85)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
             .padding(14)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .liquidGlassCard(
                 cornerRadius: 22,
                 tint: isSelected

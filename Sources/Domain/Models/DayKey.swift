@@ -2,12 +2,6 @@ import Foundation
 
 /// Календарный день без привязки к времени суток и смещениям часовых поясов.
 struct DayKey: Hashable, Comparable, Codable, Sendable, Identifiable {
-    private static let utcGregorian: Calendar = {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(secondsFromGMT: 0) ?? .gmt
-        return calendar
-    }()
-
     enum CodingKeys: String, CodingKey {
         case year
         case month
@@ -82,17 +76,52 @@ struct DayKey: Hashable, Comparable, Codable, Sendable, Identifiable {
         return validated(year: year, month: month, day: day)
     }
 
+    static func isLeapYear(_ year: Int) -> Bool {
+        (year % 4 == 0 && year % 100 != 0) || (year % 400 == 0)
+    }
+
+    static func daysInMonth(year: Int, month: Int) -> Int {
+        switch month {
+        case 1, 3, 5, 7, 8, 10, 12:
+            return 31
+        case 4, 6, 9, 11:
+            return 30
+        case 2:
+            return isLeapYear(year) ? 29 : 28
+        default:
+            return 30
+        }
+    }
+
+    /// Количество дней от 1970-01-01 по пролептическому григорианскому календарю.
+    var epochDays: Int {
+        let adjustedYear = year - (month <= 2 ? 1 : 0)
+        let era = (adjustedYear >= 0 ? adjustedYear : adjustedYear - 399) / 400
+        let yearOfEra = adjustedYear - era * 400
+        let dayOfYear = (153 * (month + (month > 2 ? -3 : 9)) + 2) / 5 + day - 1
+        let dayOfEra = yearOfEra * 365 + yearOfEra / 4 - yearOfEra / 100 + dayOfYear
+        return era * 146_097 + dayOfEra - 719_468
+    }
+
+    static func from(epochDays: Int) -> DayKey {
+        let shifted = epochDays + 719_468
+        let era = (shifted >= 0 ? shifted : shifted - 146_096) / 146_097
+        let dayOfEra = shifted - era * 146_097
+        let yearOfEra = (dayOfEra - dayOfEra / 1_460 + dayOfEra / 36_524 - dayOfEra / 146_096) / 365
+        let baseYear = yearOfEra + era * 400
+        let dayOfYear = dayOfEra - (365 * yearOfEra + yearOfEra / 4 - yearOfEra / 100)
+        let mp = (5 * dayOfYear + 2) / 153
+        let resolvedDay = dayOfYear - (153 * mp + 2) / 5 + 1
+        let resolvedMonth = mp + (mp < 10 ? 3 : -9)
+        let resolvedYear = baseYear + (resolvedMonth <= 2 ? 1 : 0)
+        return DayKey(year: resolvedYear, month: resolvedMonth, day: resolvedDay)
+    }
+
     static func validated(year: Int, month: Int, day: Int) -> DayKey? {
         guard (1900...9999).contains(year),
               (1...12).contains(month),
-              (1...31).contains(day) else {
-            return nil
-        }
-        let calendar = Self.utcGregorian
-        let components = DateComponents(year: year, month: month, day: day)
-        guard let date = calendar.date(from: components) else { return nil }
-        let resolved = calendar.dateComponents([.year, .month, .day], from: date)
-        guard resolved.year == year, resolved.month == month, resolved.day == day else {
+              day >= 1,
+              day <= daysInMonth(year: year, month: month) else {
             return nil
         }
         return DayKey(year: year, month: month, day: day)

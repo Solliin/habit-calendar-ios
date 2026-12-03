@@ -61,7 +61,7 @@ final class HybridAIInsightsService: AIInsightsProviding, @unchecked Sendable {
     }
 
     private static func makeSignature(for payload: AIAnalyticsPayload) -> String {
-        "\(payload.referenceDay.compactInt)-\(payload.activeHabitsCount)-\(payload.overall30DaysPercent)"
+        "\(payload.referenceDay.compactInt)-\(payload.activeHabitsCount)-\(payload.overall30DaysPercent)-\(payload.overall7DaysPercent)-\(payload.rhythmScore)-\(payload.correlations.count)-\(payload.slipRisk?.weekday.rawValue ?? 0)"
     }
 
     private func fetchFromCloud(endpointURL: URL, payload: AIAnalyticsPayload) async throws -> AIWeeklyReport {
@@ -109,6 +109,18 @@ final class HybridAIInsightsService: AIInsightsProviding, @unchecked Sendable {
 
     private func saveCachedReport(_ report: AIWeeklyReport, signature: String, cachedAt: Date) {
         lock.withLock {
+            if let existingData = userDefaults.data(forKey: cacheKey) {
+                let decoder = JSONDecoder()
+                decoder.dateDecodingStrategy = .iso8601
+                if let existing = try? decoder.decode(CachedReport.self, from: existingData),
+                   existing.signature == signature,
+                   cachedAt.timeIntervalSince(existing.cachedAt) >= 0,
+                   cachedAt.timeIntervalSince(existing.cachedAt) < Self.cacheTTL * 0.5,
+                   Self.reportsEquivalent(existing.report, report) {
+                    return
+                }
+            }
+
             let entry = CachedReport(signature: signature, cachedAt: cachedAt, report: report)
             let encoder = JSONEncoder()
             encoder.dateEncodingStrategy = .iso8601
@@ -117,5 +129,15 @@ final class HybridAIInsightsService: AIInsightsProviding, @unchecked Sendable {
             }
             userDefaults.set(data, forKey: cacheKey)
         }
+    }
+
+    private static func reportsEquivalent(_ lhs: AIWeeklyReport, _ rhs: AIWeeklyReport) -> Bool {
+        lhs.rhythmScore == rhs.rhythmScore
+            && lhs.headline == rhs.headline
+            && lhs.summaryText == rhs.summaryText
+            && lhs.correlations == rhs.correlations
+            && lhs.slipRisk == rhs.slipRisk
+            && lhs.actionTip == rhs.actionTip
+            && lhs.isCloudGenerated == rhs.isCloudGenerated
     }
 }

@@ -39,24 +39,31 @@ struct JoinCircleSheetView: View {
     }
 
     var body: some View {
-        ZStack {
-            WarmAmbientBackground(colorScheme: colorScheme)
-
-            ScrollView(.vertical, showsIndicators: false) {
-                VStack(spacing: 16) {
-                    headerBar
-                    joinByCodeCard
-                    personalInviteCard
-                }
-                .padding(.horizontal, 20)
-                .padding(.top, 18)
-                .padding(.bottom, 24)
+        ScrollView(.vertical, showsIndicators: false) {
+            VStack(spacing: 16) {
+                headerBar
+                joinByCodeCard
+                personalInviteCard
             }
+            .padding(.horizontal, 20)
+            .padding(.top, 18)
+            .padding(.bottom, 24)
         }
-        .presentationDetents([.medium])
+        .background {
+            WarmAmbientBackground(colorScheme: colorScheme)
+        }
+        .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
         .sheet(isPresented: $isShowingPaywall) {
             PaywallView(trigger: .sharedCircles, container: container)
+        }
+        .task(id: didCopyCode) {
+            guard didCopyCode else { return }
+            try? await Task.sleep(for: .seconds(2))
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeOut(duration: 0.2)) {
+                didCopyCode = false
+            }
         }
     }
 
@@ -260,12 +267,6 @@ struct JoinCircleSheetView: View {
         container.haptics.impactLight()
         withAnimation(.snappy(duration: 0.2)) {
             didCopyCode = true
-        }
-        Task { @MainActor in
-            try? await Task.sleep(for: .seconds(2))
-            withAnimation(.easeOut(duration: 0.2)) {
-                didCopyCode = false
-            }
         }
     }
 }

@@ -25,36 +25,35 @@ struct AIInsightsSheetView: View {
     }
 
     var body: some View {
-        ZStack {
-            WarmAmbientBackground(colorScheme: colorScheme)
+        VStack(spacing: 0) {
+            headerBar
+                .padding(.horizontal, 16)
+                .padding(.top, 14)
+                .padding(.bottom, 10)
 
-            VStack(spacing: 0) {
-                headerBar
-                    .padding(.horizontal, 16)
-                    .padding(.top, 14)
-                    .padding(.bottom, 10)
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 16) {
+                    heroCard
 
-                ScrollView(.vertical, showsIndicators: false) {
-                    VStack(alignment: .leading, spacing: 16) {
-                        heroCard
-
-                        if !report.correlations.isEmpty {
-                            correlationsCard
-                        }
-
-                        if let risk = report.slipRisk {
-                            slipRiskCard(risk)
-                        }
-
-                        actionTipCard
-
-                        footerCaption
+                    if !report.correlations.isEmpty {
+                        correlationsCard
                     }
-                    .padding(.horizontal, 16)
-                    .padding(.top, 6)
-                    .padding(.bottom, 28)
+
+                    if let risk = report.slipRisk {
+                        slipRiskCard(risk)
+                    }
+
+                    actionTipCard
+
+                    footerCaption
                 }
+                .padding(.horizontal, 16)
+                .padding(.top, 6)
+                .padding(.bottom, 28)
             }
+        }
+        .background {
+            WarmAmbientBackground(colorScheme: colorScheme)
         }
     }
 

@@ -17,17 +17,14 @@ final class UIKitHapticService: HapticsProviding {
     nonisolated init() {}
 
     func impactLight() {
-        lightImpactGenerator.prepare()
         lightImpactGenerator.impactOccurred()
     }
 
     func notifySuccess() {
-        notificationGenerator.prepare()
         notificationGenerator.notificationOccurred(.success)
     }
 
     func selectionChanged() {
-        selectionGenerator.prepare()
         selectionGenerator.selectionChanged()
     }
 }

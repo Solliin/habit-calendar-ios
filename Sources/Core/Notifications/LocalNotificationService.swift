@@ -113,24 +113,67 @@ final class LocalNotificationService: NotificationScheduling, Sendable {
     }
 
     func syncAllReminders(for habits: [Habit]) async {
-        let activeBaseIdentifiers = Set(habits.map { Self.baseIdentifier(for: $0.id) })
-        let pendingRequests = await client.pendingNotificationRequests()
-        let orphanIdentifiers = pendingRequests
-            .map(\.identifier)
-            .filter { identifier in
-                guard identifier.hasPrefix(Self.identifierPrefix) else { return false }
-                return !activeBaseIdentifiers.contains { base in
-                    identifier == base || identifier.hasPrefix("\(base)-")
-                }
+        var desiredByID: [String: UNNotificationRequest] = [:]
+        for habit in habits where !habit.isArchived {
+            guard let reminder = habit.reminder, reminder.isEnabled else { continue }
+            for request in makeNotificationRequests(for: habit, reminder: reminder) {
+                desiredByID[request.identifier] = request
             }
-
-        if !orphanIdentifiers.isEmpty {
-            client.removePendingNotificationRequests(withIdentifiers: orphanIdentifiers)
         }
 
-        for habit in habits {
-            await syncReminder(for: habit)
+        let pendingRequests = await client.pendingNotificationRequests()
+        var pendingHabitRequests: [String: UNNotificationRequest] = [:]
+        for request in pendingRequests where request.identifier.hasPrefix(Self.identifierPrefix) {
+            pendingHabitRequests[request.identifier] = request
         }
+
+        var identifiersToRemove: [String] = []
+        for (identifier, pending) in pendingHabitRequests {
+            if let desired = desiredByID[identifier], Self.requestsMatch(pending, desired) {
+                continue
+            }
+            identifiersToRemove.append(identifier)
+        }
+
+        if !identifiersToRemove.isEmpty {
+            client.removePendingNotificationRequests(withIdentifiers: identifiersToRemove)
+        }
+
+        let sortedDesiredIDs = desiredByID.keys.sorted()
+        for identifier in sortedDesiredIDs {
+            guard let desired = desiredByID[identifier] else { continue }
+            if let existing = pendingHabitRequests[identifier], Self.requestsMatch(existing, desired) {
+                continue
+            }
+            do {
+                try await client.add(desired)
+            } catch {
+                // Ошибка регистрации отдельного запроса не должна прерывать остальные напоминания.
+                continue
+            }
+        }
+    }
+
+    private static func requestsMatch(_ lhs: UNNotificationRequest, _ rhs: UNNotificationRequest) -> Bool {
+        guard lhs.identifier == rhs.identifier,
+              lhs.content.title == rhs.content.title,
+              lhs.content.body == rhs.content.body,
+              habitID(from: lhs.content.userInfo) == habitID(from: rhs.content.userInfo) else {
+            return false
+        }
+
+        guard let lhsTrigger = lhs.trigger as? UNCalendarNotificationTrigger,
+              let rhsTrigger = rhs.trigger as? UNCalendarNotificationTrigger else {
+            return false
+        }
+
+        return lhsTrigger.repeats == rhsTrigger.repeats
+            && lhsTrigger.dateComponents.year == rhsTrigger.dateComponents.year
+            && lhsTrigger.dateComponents.month == rhsTrigger.dateComponents.month
+            && lhsTrigger.dateComponents.day == rhsTrigger.dateComponents.day
+            && lhsTrigger.dateComponents.hour == rhsTrigger.dateComponents.hour
+            && lhsTrigger.dateComponents.minute == rhsTrigger.dateComponents.minute
+            && lhsTrigger.dateComponents.weekday == rhsTrigger.dateComponents.weekday
     }
 
     func removeReminder(for habitID: UUID) async {

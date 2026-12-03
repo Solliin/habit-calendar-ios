@@ -9,6 +9,7 @@ private final class MockNotificationCenterClient: NotificationCenterClient, @unc
     private var pendingByID: [String: UNNotificationRequest] = [:]
     private var pendingOrder: [String] = []
     private var removedBatches: [[String]] = []
+    private var addCallsCount = 0
 
     func setPendingRequests(_ requests: [UNNotificationRequest]) {
         lock.withLock {
@@ -31,6 +32,10 @@ private final class MockNotificationCenterClient: NotificationCenterClient, @unc
         lock.withLock { removedBatches }
     }
 
+    func snapshotAddCallsCount() -> Int {
+        lock.withLock { addCallsCount }
+    }
+
     func authorizationStatus() async -> NotificationAuthStatus {
         readAuthorizationStatus()
     }
@@ -40,6 +45,7 @@ private final class MockNotificationCenterClient: NotificationCenterClient, @unc
     }
 
     func add(_ request: UNNotificationRequest) async throws {
+        lock.withLock { addCallsCount += 1 }
         storeRequest(request)
     }
 
@@ -284,6 +290,49 @@ final class LocalNotificationServiceTests: XCTestCase {
 
         let allRemoved = mockClient.snapshotRemovedBatches().flatMap { $0 }
         XCTAssertFalse(allRemoved.contains(unrelatedID))
+    }
+
+    func testSyncAllRemindersSkipsRedundantIPCWhenPendingRequestsAlreadyMatchAndUpdatesOnChange() async {
+        var habit1 = Habit(
+            title: "Read",
+            emoji: "📖",
+            theme: .blue,
+            schedule: .daily,
+            reminder: HabitReminder(isEnabled: true, hour: 20, minute: 30),
+            createdAt: DayKey(year: 2026, month: 10, day: 1)
+        )
+        let habit2 = Habit(
+            title: "Run",
+            emoji: "🏃",
+            theme: .mint,
+            schedule: .weekdays([.monday, .friday]),
+            reminder: HabitReminder(isEnabled: true, hour: 7, minute: 15),
+            createdAt: DayKey(year: 2026, month: 10, day: 1)
+        )
+
+        await service.syncAllReminders(for: [habit1, habit2])
+        XCTAssertEqual(mockClient.snapshotAddCallsCount(), 3)
+        let expectedIDs = Set([
+            LocalNotificationService.baseIdentifier(for: habit1.id),
+            LocalNotificationService.weekdayIdentifier(for: habit2.id, weekdayRawValue: Weekday.monday.rawValue),
+            LocalNotificationService.weekdayIdentifier(for: habit2.id, weekdayRawValue: Weekday.friday.rawValue)
+        ])
+        XCTAssertEqual(Set(mockClient.snapshotPendingRequests().map(\.identifier)), expectedIDs)
+
+        let removedCountBefore = mockClient.snapshotRemovedBatches().count
+        let addsBefore = mockClient.snapshotAddCallsCount()
+        await service.syncAllReminders(for: [habit1, habit2])
+        XCTAssertEqual(mockClient.snapshotRemovedBatches().count, removedCountBefore)
+        XCTAssertEqual(mockClient.snapshotAddCallsCount(), addsBefore)
+
+        habit1.title = "Read a chapter"
+        await service.syncAllReminders(for: [habit1, habit2])
+        XCTAssertEqual(mockClient.snapshotAddCallsCount(), addsBefore + 1)
+        XCTAssertEqual(mockClient.snapshotRemovedBatches().count, removedCountBefore + 1)
+        XCTAssertEqual(mockClient.snapshotRemovedBatches().last, [LocalNotificationService.baseIdentifier(for: habit1.id)])
+        let pending = mockClient.snapshotPendingRequests()
+        XCTAssertEqual(Set(pending.map(\.identifier)), expectedIDs)
+        XCTAssertEqual(pending.first(where: { $0.identifier == LocalNotificationService.baseIdentifier(for: habit1.id) })?.content.title, habit1.displayTitle)
     }
 
     func testHabitIDExtractionFromUserInfo() {

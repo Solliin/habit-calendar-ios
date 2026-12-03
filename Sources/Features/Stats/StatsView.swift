@@ -3,14 +3,28 @@ import SwiftUI
 /// Экран общей статистики прогресса по всем активным привычкам.
 @MainActor
 struct StatsView: View {
+    private enum StatsSheet: Identifiable {
+        case aiInsights
+        case paywall(ProPaywallTrigger)
+
+        var id: String {
+            switch self {
+            case .aiInsights:
+                return "ai-insights"
+            case .paywall(let trigger):
+                return "paywall-\(trigger.id)"
+            }
+        }
+    }
+
     private let container: AppContainer
     private let onSelectHabit: (UUID) -> Void
 
     @State private var viewModel: StatsViewModel
-    @State private var isShowingAIInsights = false
-    @State private var paywallTrigger: ProPaywallTrigger?
+    @State private var activeSheet: StatsSheet?
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(container: AppContainer, onSelectHabit: @escaping (UUID) -> Void) {
         self.container = container
@@ -21,36 +35,35 @@ struct StatsView: View {
     var body: some View {
         let surface = AppSurfacePalette.resolve(colorScheme: colorScheme)
 
-        ZStack {
-            WarmAmbientBackground(colorScheme: colorScheme)
+        ScrollView(.vertical, showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 18) {
+                headerSection(surface: surface)
 
-            ScrollView(.vertical, showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 18) {
-                    headerSection(surface: surface)
+                if viewModel.hasActiveHabits, let summary = viewModel.summary {
+                    summaryMetricsRow(summary: summary, surface: surface)
 
-                    if viewModel.hasActiveHabits, let summary = viewModel.summary {
-                        summaryMetricsRow(summary: summary, surface: surface)
-
-                        if let report = viewModel.aiReport {
-                            aiWeeklyReviewCard(report: report, surface: surface)
-                        }
-
-                        heatmapCard(summary: summary, surface: surface)
-                        weekdayChartCard(summary: summary, surface: surface)
-                        topHabitsCard(items: summary.topHabits, surface: surface)
-                    } else {
-                        EmptyStateView(
-                            title: "Пока нет статистики",
-                            subtitle: "Добавьте привычку и начните отмечать дни, чтобы видеть общий прогресс и серии.",
-                            systemImage: "chart.bar.xaxis"
-                        )
-                        .padding(.top, 28)
+                    if let report = viewModel.aiReport {
+                        aiWeeklyReviewCard(report: report, surface: surface)
                     }
+
+                    heatmapCard(summary: summary, surface: surface)
+                    weekdayChartCard(summary: summary, surface: surface)
+                    topHabitsCard(items: summary.topHabits, surface: surface)
+                } else {
+                    EmptyStateView(
+                        title: "Пока нет статистики",
+                        subtitle: "Добавьте привычку и начните отмечать дни, чтобы видеть общий прогресс и серии.",
+                        systemImage: "chart.bar.xaxis"
+                    )
+                    .padding(.top, 28)
                 }
-                .padding(.horizontal, 16)
-                .padding(.top, 14)
-                .padding(.bottom, 106)
             }
+            .padding(.horizontal, 16)
+            .padding(.top, 12)
+            .padding(.bottom, 106)
+        }
+        .background {
+            WarmAmbientBackground(colorScheme: colorScheme)
         }
         .onAppear {
             viewModel.syncIfNeeded()
@@ -61,27 +74,27 @@ struct StatsView: View {
                 await viewModel.refreshAIReport(force: false)
             }
         }
-        .onChange(of: container.dataRevision) { _, _ in
-            viewModel.syncIfNeeded()
-        }
         .onChange(of: scenePhase) { _, newPhase in
             if newPhase == .active {
                 viewModel.syncIfNeeded()
             }
         }
-        .sheet(isPresented: $isShowingAIInsights) {
-            if let report = viewModel.aiReport {
-                AIInsightsSheetView(
-                    report: report,
-                    isRefreshing: viewModel.isRefreshingAI,
-                    onRefresh: {
-                        await viewModel.refreshAIReport(force: true)
-                    }
-                )
+        .sheet(item: $activeSheet) { sheet in
+            switch sheet {
+            case .aiInsights:
+                if let report = viewModel.aiReport {
+                    AIInsightsSheetView(
+                        report: report,
+                        isRefreshing: viewModel.isRefreshingAI,
+                        onRefresh: {
+                            await viewModel.refreshAIReport(force: true)
+                        }
+                    )
+                }
+
+            case .paywall(let trigger):
+                PaywallView(trigger: trigger, container: container)
             }
-        }
-        .sheet(item: $paywallTrigger) { trigger in
-            PaywallView(trigger: trigger, container: container)
         }
         .alert("Ошибка", isPresented: isErrorPresented) {
             Button("Понятно", role: .cancel) {}
@@ -102,6 +115,7 @@ struct StatsView: View {
 
             periodPicker(surface: surface)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func periodPicker(surface: AppSurfacePalette) -> some View {
@@ -110,7 +124,7 @@ struct StatsView: View {
                 let isSelected = viewModel.selectedPeriod == period
 
                 Button {
-                    withAnimation(.snappy(duration: 0.22)) {
+                    withAnimation(AppMotion.snappy(reduceMotion: reduceMotion, duration: 0.22)) {
                         viewModel.selectPeriod(period)
                     }
                 } label: {
@@ -170,6 +184,7 @@ struct StatsView: View {
                 surface: surface
             )
         }
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     private func summaryMetricCard(
@@ -185,7 +200,7 @@ struct StatsView: View {
                 .foregroundStyle(valueColor)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
-                .contentTransition(.numericText())
+                .conditionalNumericTransition(reduceMotion: reduceMotion)
 
             Text(title)
                 .font(.system(.caption, design: .rounded, weight: .medium))
@@ -193,9 +208,9 @@ struct StatsView: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.72)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 14)
         .padding(.vertical, 14)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .liquidGlassCard(cornerRadius: 24, colorScheme: colorScheme)
         .accessibilityElement(children: .combine)
     }
@@ -209,9 +224,9 @@ struct StatsView: View {
         Button {
             container.haptics.selectionChanged()
             if ProAccessPolicy.canAccessFullAIReport(isPro: container.subscriptionManager.isPro) {
-                isShowingAIInsights = true
+                activeSheet = .aiInsights
             } else {
-                paywallTrigger = .aiInsights
+                activeSheet = .paywall(.aiInsights)
             }
         } label: {
             VStack(alignment: .leading, spacing: 12) {
@@ -283,7 +298,7 @@ struct StatsView: View {
         summary: OverallStatsSummary,
         surface: AppSurfacePalette
     ) -> some View {
-        let matrix = buildHeatmapMatrix(from: summary.heatmapDays)
+        let matrix = viewModel.heatmapMatrix
         let canAccessHeatmap = ProAccessPolicy.canAccessHeatmap(isPro: container.subscriptionManager.isPro)
 
         return VStack(alignment: .leading, spacing: 14) {
@@ -316,14 +331,15 @@ struct StatsView: View {
                         }
                     }
                 }
-                .blur(radius: canAccessHeatmap ? 0 : 3)
+                .frame(maxWidth: .infinity)
+                .modifier(OptionalBlurModifier(isBlurred: !canAccessHeatmap))
                 .allowsHitTesting(canAccessHeatmap)
                 .accessibilityHidden(!canAccessHeatmap)
 
                 if !canAccessHeatmap {
                     Button {
                         container.haptics.selectionChanged()
-                        paywallTrigger = .advancedStats
+                        activeSheet = .paywall(.advancedStats)
                     } label: {
                         Text("✨ Открыть Heatmap за 12 нед. в Pro")
                             .font(.system(.subheadline, design: .rounded, weight: .semibold))
@@ -338,6 +354,7 @@ struct StatsView: View {
             }
         }
         .padding(18)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .liquidGlassCard(cornerRadius: 24, colorScheme: colorScheme)
     }
 
@@ -369,7 +386,7 @@ struct StatsView: View {
                             .stroke(surface.primaryText.opacity(0.55), lineWidth: 1.5)
                     }
                 }
-                .accessibilityLabel(heatmapAccessibilityLabel(for: point))
+                .accessibilityLabel(viewModel.heatmapAccessibilityLabels[point.id] ?? "")
         } else {
             RoundedRectangle(cornerRadius: 4, style: .continuous)
                 .fill(surface.secondarySurface.opacity(colorScheme == .dark ? 0.35 : 0.45))
@@ -395,42 +412,6 @@ struct StatsView: View {
             return surface.warmAccent.opacity(colorScheme == .dark ? 0.72 : 0.70)
         }
         return surface.warmAccent
-    }
-
-    /// Строит матрицу 7 строк (Пн–Вс) × 12 столбцов (12 календарных недель),
-    /// завершающуюся текущей неделей, с пустыми ячейками для будущих дней.
-    private func buildHeatmapMatrix(from points: [HeatmapDayPoint]) -> [[HeatmapDayPoint?]] {
-        let referenceDay = points.last?.dayKey ?? container.todayDayKey
-        let currentWeekStart = container.calendarEngine.startOfWeek(containing: referenceDay)
-        let firstWeekStart = container.calendarEngine.addingDays(-77, to: currentWeekStart)
-
-        let pointsByDay = Dictionary(
-            points.map { ($0.dayKey, $0) },
-            uniquingKeysWith: { _, latest in latest }
-        )
-
-        var rows = Array(repeating: Array<HeatmapDayPoint?>(repeating: nil, count: 12), count: 7)
-        for weekIndex in 0..<12 {
-            let weekStart = container.calendarEngine.addingDays(weekIndex * 7, to: firstWeekStart)
-            for weekdayIndex in 0..<7 {
-                let dayKey = container.calendarEngine.addingDays(weekdayIndex, to: weekStart)
-                if dayKey <= referenceDay {
-                    rows[weekdayIndex][weekIndex] = pointsByDay[dayKey]
-                }
-            }
-        }
-        return rows
-    }
-
-    private func heatmapAccessibilityLabel(for point: HeatmapDayPoint) -> String {
-        let dayLabel = container.calendarEngine.dayMonthTitle(for: point.dayKey)
-        if point.scheduledCount > 0 {
-            return "\(dayLabel): выполнено \(point.completedCount) из \(point.scheduledCount)"
-        }
-        if point.completedCount > 0 {
-            return "\(dayLabel): выполнено \(point.completedCount)"
-        }
-        return "\(dayLabel): нет отметок"
     }
 
     // MARK: - Weekday Bar Chart
@@ -486,7 +467,7 @@ struct StatsView: View {
                             }
                         }
                         .frame(maxWidth: 26)
-                        .animation(.snappy(duration: 0.25), value: point.rate)
+                        .animation(AppMotion.snappy(reduceMotion: reduceMotion, duration: 0.24), value: point.rate)
 
                         Text(point.weekday.shortTitle)
                             .font(.system(.caption, design: .rounded, weight: .semibold))
@@ -499,6 +480,7 @@ struct StatsView: View {
             }
         }
         .padding(18)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .liquidGlassCard(cornerRadius: 24, colorScheme: colorScheme)
     }
 
@@ -527,6 +509,7 @@ struct StatsView: View {
             }
         }
         .padding(18)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .liquidGlassCard(cornerRadius: 24, colorScheme: colorScheme)
     }
 
@@ -560,6 +543,7 @@ struct StatsView: View {
                         .font(.system(.subheadline, design: .rounded, weight: .semibold))
                         .foregroundStyle(surface.primaryText)
                         .lineLimit(1)
+                        .minimumScaleFactor(0.85)
 
                     if item.streakSummary.best > 0 {
                         Text("Рекорд: \(item.streakSummary.best)")
@@ -569,6 +553,7 @@ struct StatsView: View {
                             .lineLimit(1)
                     }
                 }
+                .layoutPriority(1)
 
                 Spacer(minLength: 8)
 
@@ -584,12 +569,14 @@ struct StatsView: View {
                         Capsule()
                             .fill(palette.subCardBackground)
                     )
+                    .fixedSize(horizontal: true, vertical: false)
 
                 Text("\(item.completionPercent)%")
                     .font(.system(.subheadline, design: .rounded, weight: .bold))
                     .monospacedDigit()
                     .foregroundStyle(surface.secondaryText)
                     .frame(minWidth: 38, alignment: .trailing)
+                    .fixedSize(horizontal: true, vertical: false)
 
                 Image(systemName: "chevron.right")
                     .font(.system(size: 11, weight: .semibold))
@@ -616,6 +603,19 @@ struct StatsView: View {
                 }
             }
         )
+    }
+}
+
+private struct OptionalBlurModifier: ViewModifier {
+    let isBlurred: Bool
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if isBlurred {
+            content.blur(radius: 3)
+        } else {
+            content
+        }
     }
 }
 

@@ -5,6 +5,20 @@ import UniformTypeIdentifiers
 /// Экран настроек приложения: Pro-подписка, оформление, уведомления, архив, круги и резервные копии.
 @MainActor
 struct SettingsView: View {
+    private enum SettingsSheet: Identifiable {
+        case paywall(ProPaywallTrigger)
+        case joinCircle
+
+        var id: String {
+            switch self {
+            case .paywall(let trigger):
+                return "paywall-\(trigger.id)"
+            case .joinCircle:
+                return "join-circle"
+            }
+        }
+    }
+
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
     @Environment(\.scenePhase) private var scenePhase
@@ -12,8 +26,7 @@ struct SettingsView: View {
 
     @State private var viewModel: SettingsViewModel
     @State private var isConfirmingResetAll = false
-    @State private var paywallTrigger: ProPaywallTrigger?
-    @State private var isShowingJoinCircle = false
+    @State private var activeSheet: SettingsSheet?
     private let showsDismissButton: Bool
 
     init(container: AppContainer, showsDismissButton: Bool = false) {
@@ -27,31 +40,31 @@ struct SettingsView: View {
 
     var body: some View {
         NavigationStack {
-            ZStack(alignment: .bottom) {
-                WarmAmbientBackground(colorScheme: colorScheme)
-
-                ScrollView(.vertical, showsIndicators: false) {
-                    VStack(alignment: .leading, spacing: 18) {
-                        if !showsDismissButton {
-                            Text("Настройки")
-                                .font(.system(size: 32, weight: .bold, design: .rounded))
-                                .foregroundStyle(surface.primaryText)
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.8)
-                        }
-
-                        storageFallbackCard
-                        proSubscriptionCard
-                        appearanceCard
-                        habitsAndSocialCard
-                        dataCard
-                        footerSection
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 18) {
+                    if !showsDismissButton {
+                        Text("Настройки")
+                            .font(.system(size: 32, weight: .bold, design: .rounded))
+                            .foregroundStyle(surface.primaryText)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
                     }
-                    .padding(.horizontal, 16)
-                    .padding(.top, showsDismissButton ? 12 : 14)
-                    .padding(.bottom, showsDismissButton ? 28 : 106)
-                }
 
+                    storageFallbackCard
+                    proSubscriptionCard
+                    appearanceCard
+                    habitsAndSocialCard
+                    dataCard
+                    footerSection
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 12)
+                .padding(.bottom, showsDismissButton ? 28 : 106)
+            }
+            .background {
+                WarmAmbientBackground(colorScheme: colorScheme)
+            }
+            .overlay(alignment: .bottom) {
                 if let toast = viewModel.inlineToastMessage {
                     toastBanner(toast)
                         .padding(.horizontal, 20)
@@ -62,7 +75,7 @@ struct SettingsView: View {
             .animation(.snappy(duration: 0.24), value: viewModel.inlineToastMessage)
             .tint(surface.warmAccent)
             .navigationTitle("Настройки")
-            .navigationBarTitleDisplayMode(showsDismissButton ? .inline : .large)
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar(showsDismissButton ? .visible : .hidden, for: .navigationBar)
             .toolbarBackground(.hidden, for: .navigationBar)
             .toolbar {
@@ -147,11 +160,13 @@ struct SettingsView: View {
                 Text(message)
             }
         }
-        .sheet(item: $paywallTrigger) { trigger in
-            PaywallView(trigger: trigger, container: viewModel.container)
-        }
-        .sheet(isPresented: $isShowingJoinCircle) {
-            JoinCircleSheetView(container: viewModel.container, onJoined: { _ in })
+        .sheet(item: $activeSheet) { sheet in
+            switch sheet {
+            case .paywall(let trigger):
+                PaywallView(trigger: trigger, container: viewModel.container)
+            case .joinCircle:
+                JoinCircleSheetView(container: viewModel.container, onJoined: { _ in })
+            }
         }
         .task(id: viewModel.container.dataRevision) {
             await viewModel.syncIfNeeded()
@@ -189,7 +204,7 @@ struct SettingsView: View {
 
                     Text(
                         viewModel.container.storageFallbackMessage
-                            ?? "Не удалось открыть локальное хранилище. Изменения могут не сохраниться после перезапуска приложения."
+                            ?? "Не удалось открыть локальную базу данных. Изменения могут не сохраниться после перезапуска приложения."
                     )
                     .font(.system(.footnote, design: .rounded))
                     .foregroundStyle(surface.secondaryText)
@@ -250,7 +265,7 @@ struct SettingsView: View {
             } else {
                 Button {
                     viewModel.container.haptics.selectionChanged()
-                    paywallTrigger = .settingsBanner
+                    activeSheet = .paywall(.settingsBanner)
                 } label: {
                     HStack(alignment: .center, spacing: 12) {
                         VStack(alignment: .leading, spacing: 3) {
@@ -431,7 +446,7 @@ struct SettingsView: View {
                     tint: surface.warmAccent
                 ) {
                     viewModel.container.haptics.selectionChanged()
-                    isShowingJoinCircle = true
+                    activeSheet = .joinCircle
                 }
 
                 rowDivider

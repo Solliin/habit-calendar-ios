@@ -195,7 +195,7 @@ final class HabitDetailViewModel {
         displayedYear = shifted.year
         displayedMonth = shifted.month
         container.haptics.selectionChanged()
-        load()
+        refreshMonthSummaryFromCacheOrReload()
     }
 
     /// Переключает календарь на следующий месяц в пределах текущего месяца.
@@ -210,7 +210,7 @@ final class HabitDetailViewModel {
         displayedYear = shifted.year
         displayedMonth = shifted.month
         container.haptics.selectionChanged()
-        load()
+        refreshMonthSummaryFromCacheOrReload()
     }
 
     /// Обрабатывает горизонтальный свайп по календарю для переключения месяцев.
@@ -392,7 +392,7 @@ final class HabitDetailViewModel {
 
             if hasLoaded {
                 let completedToday = currentHabit.goalType.isCompleted(value: todayValue)
-                let streakDays = streakSummary?.current ?? 0
+                let streakDays = streakSummary?.comparableDays ?? 0
                 try? container.socialRepository.syncLocalCheckIn(
                     habitID: habitID,
                     completedToday: completedToday,
@@ -427,6 +427,24 @@ final class HabitDetailViewModel {
     }
 
     // MARK: - Private Helpers
+
+    private func refreshMonthSummaryFromCacheOrReload() {
+        let today = container.todayDayKey
+        if hasLoaded,
+           lastLoadedRevision == container.dataRevision,
+           lastLoadedDay == today,
+           let loadedHabit = habit {
+            monthSummary = container.progressCalculator.monthSummary(
+                habit: loadedHabit,
+                year: displayedYear,
+                month: displayedMonth,
+                entriesByDay: cachedEntriesByDay,
+                referenceDay: today
+            )
+        } else {
+            load()
+        }
+    }
 
     private func monthSerial(year: Int, month: Int) -> Int {
         year * 12 + month
@@ -504,7 +522,7 @@ final class HabitDetailViewModel {
             try? container.socialRepository.syncLocalCheckIn(
                 habitID: habitID,
                 completedToday: isNowCompleted,
-                streakDays: streakSummary?.current ?? 0
+                streakDays: streakSummary?.comparableDays ?? 0
             )
             circle = try? container.socialRepository.circle(for: habitID)
         }
