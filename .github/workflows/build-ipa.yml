@@ -1,0 +1,76 @@
+name: Build Unsigned iOS IPA
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-15-intel
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate AppIcon PNG
+        run: python3 scripts/ensure_app_icon.py
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Boot iOS Simulator
+        timeout-minutes: 5
+        run: |
+          xcrun simctl list runtimes available
+          SIM_UDID=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; devs=[(r,x['name'],x['udid']) for r,xs in sorted(d.items()) if 'SimRuntime.iOS' in r for x in xs if x.get('isAvailable') and 'iPhone' in x.get('name','')]; print(devs[0][2] if devs else '')")
+          echo "Selected Simulator UDID: $SIM_UDID"
+          xcrun simctl boot "$SIM_UDID" || true
+          xcrun simctl bootstatus "$SIM_UDID" -b
+          echo "SIM_UDID=$SIM_UDID" >> "$GITHUB_ENV"
+
+      - name: Run unit tests
+        timeout-minutes: 10
+        run: |
+          xcodebuild test \
+            -project HabitCalendar.xcodeproj \
+            -scheme HabitCalendar \
+            -destination "id=$SIM_UDID" \
+            -parallel-testing-enabled NO \
+            CODE_SIGN_IDENTITY="-" \
+            CODE_SIGNING_REQUIRED=YES \
+            CODE_SIGNING_ALLOWED=YES
+
+      - name: Build unsigned archive
+        run: |
+          xcodebuild archive \
+            -project HabitCalendar.xcodeproj \
+            -scheme HabitCalendar \
+            -configuration Release \
+            -destination "generic/platform=iOS" \
+            -archivePath build/HabitCalendar.xcarchive \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Package unsigned IPA
+        run: |
+          rm -f HabitCalendar_unsigned.ipa
+          mkdir -p Payload
+          cp -r "build/HabitCalendar.xcarchive/Products/Applications/HabitCalendar.app" Payload/
+          zip -r HabitCalendar_unsigned.ipa Payload
+          rm -rf Payload
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: HabitCalendar-ipa
+          path: HabitCalendar_unsigned.ipa
