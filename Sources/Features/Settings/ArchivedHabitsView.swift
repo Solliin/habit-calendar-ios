@@ -177,7 +177,7 @@ private struct ArchivedHabitRow: View {
             }
 
             if dynamicTypeSize.isAccessibilitySize {
-                VStack(alignment: .stretch, spacing: 8) {
+                VStack(alignment: .leading, spacing: 8) {
                     restoreButton
                     deleteButton
                 }
